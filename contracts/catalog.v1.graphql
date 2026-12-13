@@ -1,0 +1,76 @@
+# Market - catalog-service, GraphQL contract (endpoint POST /v1/graphql)
+#
+# Products live in MongoDB (collection catalog). productId is given by the service
+# (counters collection) and is the link with orders.order_items and inventory.stock.
+# Prices are in cents.
+#
+# Roles, checked on every query and mutation (not only at the entrance):
+#   queries   : admin, catalog_manager, analyst, logistics, service_account
+#   mutations : admin, catalog_manager
+# Refusals come back as GraphQL errors with extensions.code = UNAUTHENTICATED (401) or FORBIDDEN (403).
+
+scalar DateTime
+
+# Free-form characteristics, different for each category
+# (audio: autonomie_h, couleur / chaussures: pointure / concert: date, salle...)
+scalar JSON
+
+enum ProductStatus {
+  active    # visible and can be ordered
+  inactive  # archived: kept for past orders, cannot be ordered anymore
+}
+
+type Product {
+  productId: Int!
+  name: String!
+  category: String!
+  priceCents: Int!
+  status: ProductStatus!
+  tags: [String!]!
+  description: String
+  attributes: JSON
+  indexedAt: DateTime
+}
+
+input ProductFilter {
+  category: String
+  status: ProductStatus
+  # full text search on name and description
+  search: String
+}
+
+input CreateProductInput {
+  name: String!
+  category: String!
+  priceCents: Int!
+  tags: [String!]
+  description: String
+  attributes: JSON
+  # initial stock, sent to inventory-service (POST /v1/stock)
+  initialQuantity: Int
+  warehouseId: Int
+}
+
+input UpdateProductInput {
+  name: String
+  category: String
+  priceCents: Int
+  tags: [String!]
+  description: String
+  attributes: JSON
+}
+
+type Query {
+  products(filter: ProductFilter, limit: Int = 50, offset: Int = 0): [Product!]!
+  product(productId: Int!): Product
+  # used by orders-service to get the prices of a whole order in one call
+  productsByIds(productIds: [Int!]!): [Product!]!
+}
+
+type Mutation {
+  createProduct(input: CreateProductInput!): Product!
+  updateProduct(productId: Int!, input: UpdateProductInput!): Product!
+  archiveProduct(productId: Int!): Product!
+  # refused (error code CONFLICT) if the product was already ordered: archive it instead
+  deleteProduct(productId: Int!): Boolean!
+}

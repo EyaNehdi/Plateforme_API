@@ -4,12 +4,62 @@ Data platform for Market (concert tickets + merch): microservices, API gateway, 
 
 ## Getting started
 
-Requirements: Docker Desktop running.
+Requirements: Docker Desktop running, Node 22 (only for the setup script and the tests).
 
 ```bash
-cp .env.example .env      # then put real values in .env (ask the team, never commit it)
-docker compose up -d      # starts everything
+node scripts/init-env.js   # first time only: creates every .env with random passwords
+docker compose up -d       # starts everything
 ```
+
+`init-env.js` never overwrites an existing `.env`. The admin login is `ADMIN_EMAIL` /
+`ADMIN_PASSWORD` in the root `.env`; the demo accounts `catalog@`, `analyst@` and
+`logistics@market.local` use `DEMO_PASSWORD`.
+
+## Services
+
+| Service | Port | Tech | Data | Contract |
+|---|---|---|---|---|
+| gateway | 8000 | NGINX | - | routes, JWT check, rate limit |
+| auth-service | (8080, internal) | Spring Boot | PostgreSQL `auth` | `/v1/auth`, `/v1/admin` |
+| orders-service | 3001 | Node / Express | PostgreSQL `orders` | `contracts/orders.v1.yaml` |
+| inventory-service | 3002 | Node / Express | PostgreSQL `inventory` | `contracts/inventory.v1.yaml` |
+| payment-service | 3003 | Node / Express | PostgreSQL `payments` | `contracts/payments.v1.yaml` |
+| catalog-service | 3004 | to do | MongoDB `catalog` | `contracts/catalog.v1.graphql` |
+| frontend | 3000 | React | - | calls the gateway only |
+
+The front and the outside world go through the gateway (`http://localhost:8000/v1/...`).
+Services call each other directly (`http://inventory-service:3002`) with a service token.
+Each Node service shows its contract as Swagger UI on `/docs` (e.g. http://localhost:3002/docs),
+and exposes `/health` and Prometheus `/metrics`.
+
+See `contracts/README.md` for the shared rules (errors, JWT, roles).
+
+## Creating an order (Saga)
+
+`POST /v1/orders` (roles admin, service_account) in orders-service:
+
+1. prices from catalog-service (GraphQL), never from the client
+2. order + lines saved in one transaction, status `pending`
+3. stock reserved in inventory-service
+4. payment in payment-service (refused above 200 EUR)
+5. paid: reservation confirmed, order `paid` / refused: stock released, order `payment_failed`
+
+Every call to another service has a timeout, retries, a circuit breaker and a bulkhead
+(`services/orders-service/src/clients/http.js`). An order whose Saga stopped halfway is
+finished by a recovery job after 60 s. Reserve, release, confirm and pay are idempotent, and
+`Idempotency-Key` on `POST /v1/orders` makes a retried checkout create a single order.
+
+Failure demo: `docker compose stop inventory-service`, create orders: the first one times out,
+the next ones get 503 at once (`circuit breaker open`), `GET localhost:3001/health` shows the
+open circuit. `docker compose start inventory-service`: after 15 s orders work again.
+
+## Tests
+
+```bash
+cd services/orders-service && npm install && npm test     # same for inventory-service, payment-service
+```
+
+They also run on every push (`.github/workflows/ci.yml`), with the auth-service Maven build.
 
 ## Database (PostgreSQL)
 
@@ -44,13 +94,10 @@ New connection > PostgreSQL:
 
 ```bash
 docker compose down -v
-docker compose up -d postgres
+docker compose up -d
 ```
 
-### Services connecting to it
+### Run a service outside Docker
 
-- From a container in the compose file: host `postgres`, port `5432`
-  (Spring: `jdbc:postgresql://postgres:5432/market`)
-- From your PC (service started with `npm start` / IntelliJ): host `localhost`, port `5433`
-
-Each service uses its own login (`DB_USER=inventory_svc`, ...) in its own `.env`.
+From your PC the database is `localhost:5433`, which is the default in every `.env.example`.
+Node services: `npm install` then `npm run dev` in the service folder.
