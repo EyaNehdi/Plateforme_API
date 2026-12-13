@@ -228,14 +228,14 @@ export function Admin() {
   const [message, setMessage] = useState("Loading...");
 
   useEffect(() => {
-    api("/admin/hello")
-      .then((data) => setMessage(data.message))
+    api("/admin/users")
+      .then((users) => setMessage(`${users.length} accounts on the platform`))
       .catch((err) => setMessage(err.message));
   }, []);
 
   return (
     <MKBox p={6}>
-      <MKTypography variant="h3">Admin area (ADMIN role only)</MKTypography>
+      <MKTypography variant="h3">Admin area (admin role only)</MKTypography>
       <MKTypography variant="body1">{message}</MKTypography>
     </MKBox>
   );

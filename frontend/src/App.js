@@ -29,7 +29,6 @@ import Presentation from "layouts/pages/presentation";
 // Material Kit 2 React routes
 import routes from "routes";
 
-import SignUp from "pages/LandingPages/SignUp";
 import ProtectedRoute from "components/protectedRoute/index";
 import { Account, Admin } from "pages/Protected/page_test";
 
@@ -60,7 +59,6 @@ export default function App() {
       <CssBaseline />
       <Routes>
         {getRoutes(routes)}
-        <Route path="/pages/authentication/sign-up" element={<SignUp />} />
         <Route
           path="/account"
           element={
@@ -72,7 +70,7 @@ export default function App() {
         <Route
           path="/admin"
           element={
-            <ProtectedRoute roles={["ADMIN"]}>
+            <ProtectedRoute roles={["admin"]}>
               <Admin />
             </ProtectedRoute>
           }

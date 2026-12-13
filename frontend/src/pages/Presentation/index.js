@@ -58,12 +58,6 @@ function Presentation() {
           label: "Sign in",
           color: "info",
         }}
-        secondaryAction={{
-          type: "internal",
-          route: "/pages/authentication/sign-up",
-          label: "Sign up",
-          color: "dark",
-        }}
         sticky
       />
 

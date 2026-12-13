@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 // react-router-dom components
-import { Link, useNavigate, useLocation } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 
 // @mui material components
 import Card from "@mui/material/Card";
@@ -53,7 +53,7 @@ function SignInBasic() {
     try {
       const res = await login(email, password);
       // go back to the page the user wanted, otherwise choose by role
-      const fallback = res.roles.includes("ADMIN") ? "/admin" : "/account";
+      const fallback = res.roles.includes("admin") ? "/admin" : "/account";
       navigate(location.state?.from?.pathname || fallback, { replace: true });
     } catch (err) {
       setError(err.message);
@@ -178,21 +178,6 @@ function SignInBasic() {
                     >
                       sign in
                     </MKButton>
-                  </MKBox>
-                  <MKBox mt={3} mb={1} textAlign="center">
-                    <MKTypography variant="button" color="text">
-                      Don&apos;t have an account?{" "}
-                      <MKTypography
-                        component={Link}
-                        to="/pages/authentication/sign-up"
-                        variant="button"
-                        color="info"
-                        fontWeight="medium"
-                        textGradient
-                      >
-                        Sign up
-                      </MKTypography>
-                    </MKTypography>
                   </MKBox>
                 </MKBox>
               </MKBox>

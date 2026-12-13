@@ -3,7 +3,7 @@ import PropTypes from "prop-types";
 import { useAuth } from "context/authContext";
 
 // <ProtectedRoute>                     -> any logged-in user
-// <ProtectedRoute roles={["ADMIN"]}>   -> only users with one of these roles
+// <ProtectedRoute roles={["admin"]}>   -> only users with one of these roles
 function ProtectedRoute({ roles, children }) {
   const { user, loading } = useAuth();
   const location = useLocation();

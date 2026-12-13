@@ -23,7 +23,8 @@ export function AuthProvider({ children }) {
   }, []);
 
   const saveSession = (res) => {
-    localStorage.setItem("token", res.token);
+    localStorage.setItem("token", res.accessToken);
+    localStorage.setItem("refreshToken", res.refreshToken);
     setUser({ email: res.email, roles: res.roles });
     return res;
   };
@@ -31,18 +32,16 @@ export function AuthProvider({ children }) {
   const login = async (email, password) =>
     saveSession(await api("/auth/login", { method: "POST", body: { email, password } }));
 
-  const register = async (email, password) =>
-    saveSession(await api("/auth/register", { method: "POST", body: { email, password } }));
-
   const logout = () => {
     localStorage.removeItem("token");
+    localStorage.removeItem("refreshToken");
     setUser(null);
   };
 
-  const isAdmin = !!user && user.roles.includes("ADMIN");
+  const isAdmin = !!user && user.roles.includes("admin");
 
   return (
-    <AuthContext.Provider value={{ user, loading, isAdmin, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, isAdmin, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

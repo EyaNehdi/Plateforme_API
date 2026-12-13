@@ -1,4 +1,22 @@
 services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: postgres
+    restart: unless-stopped
+    env_file:
+      - ./.env
+    # 5433 on the PC so it does not clash with a local PostgreSQL already on 5432
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   gateway:
     image: nginx:1.27-alpine
     container_name: gateway
@@ -19,9 +37,10 @@ services:
     env_file:
       - ./services/auth-service/.env
     environment:
-      DB_URL: jdbc:postgresql://host.docker.internal:5432/market
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      DB_URL: jdbc:postgresql://postgres:5432/market
+    depends_on:
+      postgres:
+        condition: service_healthy
     expose:
       - "8080"
 
@@ -31,3 +50,6 @@ services:
     restart: unless-stopped
     ports:
       - "3000:80"
+
+volumes:
+  pgdata:
