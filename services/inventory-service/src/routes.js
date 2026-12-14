@@ -16,6 +16,7 @@ router.post('/v1/stock/reserve', reservations, stock.reserve);
 router.post('/v1/stock/release', reservations, stock.release);
 router.post('/v1/stock/confirm', reservations, stock.confirm);
 router.get('/v1/stock/:productId', readStock, stock.getOne);
+router.delete('/v1/stock/:productId', reservations, stock.remove);
 router.put('/v1/inventory/:productId', writeStock, stock.update);
 router.get('/v1/warehouses', requireRole('admin', 'analyst', 'logistics'), warehouses.list);
 

@@ -1,0 +1,105 @@
+openapi: 3.0.3
+info:
+  title: Market - dashboard API (streaming figures)
+  version: 1.0.0
+  description: |
+    Draft written from what the front needs (frontend/src/services/dashboard.js).
+    Read-only API that serves what Kafka + Spark Streaming computed.
+    Until it answers, the overview screen falls back on GET /v1/orders/stats.
+
+    Behind the gateway: http://localhost:8000/v1/dashboard/... -> dashboard-api:3005
+    Roles (brief, "Voir le tableau de bord"): admin, catalog_manager, analyst, logistics.
+    Same error format and JWT rules as the other services (contracts/README.md).
+servers:
+  - url: http://localhost:8000
+security:
+  - bearerAuth: []
+
+paths:
+  /v1/dashboard/summary:
+    get:
+      operationId: dashboardSummary
+      summary: Figures of today, computed by Spark over time windows
+      description: Same fields as OrderStats in orders.v1.yaml, so the screen works with both.
+      x-roles: [admin, catalog_manager, analyst, logistics]
+      responses:
+        '200':
+          description: figures of today
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Summary' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+
+  /v1/dashboard/alerts:
+    get:
+      operationId: dashboardAlerts
+      summary: Latest alerts detected by the stream, newest first (the screen polls every 5 s)
+      x-roles: [admin, catalog_manager, analyst, logistics]
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+      responses:
+        '200':
+          description: alerts
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Alert' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+
+  responses:
+    Error:
+      description: error
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, message]
+            properties:
+              error: { type: string }
+              message: { type: string }
+
+  schemas:
+    Summary:
+      type: object
+      required: [ordersCount, paidCount, revenueCents, averageBasketCents, paymentFailedCount, yesterday, byHour]
+      properties:
+        ordersCount: { type: integer }
+        paidCount: { type: integer }
+        revenueCents: { type: integer }
+        averageBasketCents: { type: integer }
+        paymentFailedCount: { type: integer }
+        yesterday:
+          type: object
+          properties:
+            ordersCount: { type: integer }
+            revenueCents: { type: integer }
+        byHour:
+          type: array
+          description: 24 entries, hour 0 to 23 (Paris time)
+          items:
+            type: object
+            properties:
+              hour: { type: integer }
+              orders: { type: integer }
+              revenueCents: { type: integer }
+        updatedAt: { type: string, format: date-time, description: end of the last window processed }
+
+    Alert:
+      type: object
+      required: [id, type, severity, message, createdAt]
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [stock_out, fraud, abandoned_cart, order_spike, warehouse_saturation] }
+        severity: { type: string, enum: [critical, warning, info] }
+        message: { type: string, example: Rupture de stock imminente — Fosse Nuit Électrique }
+        productId: { type: integer, nullable: true }
+        createdAt: { type: string, format: date-time }

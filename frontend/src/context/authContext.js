@@ -6,6 +6,11 @@ const AuthContext = createContext(null);
 
 export const useAuth = () => useContext(AuthContext);
 
+const clearTokens = () => {
+  localStorage.removeItem("token");
+  localStorage.removeItem("refreshToken");
+};
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null); // { email, roles }
   const [loading, setLoading] = useState(true);
@@ -18,32 +23,35 @@ export function AuthProvider({ children }) {
     }
     api("/auth/me")
       .then(setUser)
-      .catch(() => localStorage.removeItem("token"))
+      .catch(clearTokens)
       .finally(() => setLoading(false));
   }, []);
 
-  const saveSession = (res) => {
+  // refresh token expired too: back to the login page
+  useEffect(() => {
+    const onExpired = () => {
+      clearTokens();
+      setUser(null);
+    };
+    window.addEventListener("session-expired", onExpired);
+    return () => window.removeEventListener("session-expired", onExpired);
+  }, []);
+
+  const login = async (email, password) => {
+    const res = await api("/auth/login", { method: "POST", body: { email, password } });
     localStorage.setItem("token", res.accessToken);
     localStorage.setItem("refreshToken", res.refreshToken);
     setUser({ email: res.email, roles: res.roles });
     return res;
   };
 
-  const login = async (email, password) =>
-    saveSession(await api("/auth/login", { method: "POST", body: { email, password } }));
-
   const logout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("refreshToken");
+    clearTokens();
     setUser(null);
   };
 
-  const isAdmin = !!user && user.roles.includes("admin");
-
   return (
-    <AuthContext.Provider value={{ user, loading, isAdmin, login, logout }}>
-      {children}
-    </AuthContext.Provider>
+    <AuthContext.Provider value={{ user, loading, login, logout }}>{children}</AuthContext.Provider>
   );
 }
 

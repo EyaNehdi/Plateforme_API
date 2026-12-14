@@ -7,7 +7,10 @@
 # Roles, checked on every query and mutation (not only at the entrance):
 #   queries   : admin, catalog_manager, analyst, logistics, service_account
 #   mutations : admin, catalog_manager
-# Refusals come back as GraphQL errors with extensions.code = UNAUTHENTICATED (401) or FORBIDDEN (403).
+#
+# Errors come back in "errors" with extensions.code:
+#   UNAUTHENTICATED (401)  FORBIDDEN (403)  NOT_FOUND (404)  BAD_USER_INPUT (400)
+#   CONFLICT (409)  SERVICE_UNAVAILABLE (503, extensions.dependency = the service that is down)
 
 scalar DateTime
 
@@ -46,8 +49,10 @@ input CreateProductInput {
   tags: [String!]
   description: String
   attributes: JSON
-  # initial stock, sent to inventory-service (POST /v1/stock)
+  # initial stock, sent to inventory-service (POST /v1/stock). If inventory refuses
+  # (unknown warehouse) or is down, the product is not created.
   initialQuantity: Int
+  # null for a concert seat category (no physical storage)
   warehouseId: Int
 }
 

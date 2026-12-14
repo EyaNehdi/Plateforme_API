@@ -9,6 +9,7 @@ const router = Router();
 
 router.post('/v1/orders', requireRole('admin', 'service_account'), orders.create);
 router.get('/v1/orders', readOrders, orders.list);
+router.get('/v1/orders/stats', requireRole('admin', 'catalog_manager', 'analyst', 'logistics'), orders.stats);
 router.get('/v1/orders/:id', readOrders, orders.getOne);
 router.patch('/v1/orders/:id/status', requireRole('admin'), orders.updateStatus);
 router.get('/v1/customers', requireRole('admin', 'service_account'), orders.customers);

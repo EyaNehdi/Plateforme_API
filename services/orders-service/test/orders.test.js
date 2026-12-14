@@ -212,3 +212,26 @@ describe('status updates', () => {
     expect(res.status).toBe(403);
   });
 });
+
+describe('GET /v1/orders/stats', () => {
+  const hours = Array.from({ length: 24 }, (_, h) => ({ hour: h, orders: h === 14 ? '3' : '0', revenue_cents: h === 14 ? '15000' : '0' }));
+
+  test('figures of the day, with the average basket of counted orders', async () => {
+    orderRepo.dayStats.mockResolvedValue({
+      orders_count: '4', paid_count: '3', revenue_cents: '15000', payment_failed_count: '1',
+      pending_count: '0', y_orders_count: '2', y_revenue_cents: '9000', by_hour: hours,
+    });
+    const res = await request(app).get('/v1/orders/stats').set('Authorization', bearer(['analyst']));
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ ordersCount: 4, paidCount: 3, revenueCents: 15000, averageBasketCents: 5000, yesterday: { ordersCount: 2 } });
+    expect(res.body.byHour).toHaveLength(24);
+    expect(res.body.byHour[14]).toEqual({ hour: 14, orders: 3, revenueCents: 15000 });
+  });
+
+  test('catalog_manager can see the dashboard but not the orders list', async () => {
+    orderRepo.dayStats.mockResolvedValue({ orders_count: '0', paid_count: '0', revenue_cents: '0', payment_failed_count: '0', pending_count: '0', y_orders_count: '0', y_revenue_cents: '0', by_hour: [] });
+    const cm = bearer(['catalog_manager']);
+    expect((await request(app).get('/v1/orders/stats').set('Authorization', cm)).status).toBe(200);
+    expect((await request(app).get('/v1/orders').set('Authorization', cm)).status).toBe(403);
+  });
+});

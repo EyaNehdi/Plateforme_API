@@ -14,6 +14,22 @@ async function getOrder(id) {
   return toOrder(row);
 }
 
+async function dayStats() {
+  const r = await orderRepo.dayStats();
+  const paid = Number(r.paid_count);
+  return {
+    timezone: 'Europe/Paris',
+    ordersCount: Number(r.orders_count),
+    paidCount: paid,
+    revenueCents: Number(r.revenue_cents),
+    averageBasketCents: paid ? Math.round(Number(r.revenue_cents) / paid) : 0,
+    paymentFailedCount: Number(r.payment_failed_count),
+    pendingCount: Number(r.pending_count),
+    yesterday: { ordersCount: Number(r.y_orders_count), revenueCents: Number(r.y_revenue_cents) },
+    byHour: r.by_hour.map((h) => ({ hour: Number(h.hour), orders: Number(h.orders), revenueCents: Number(h.revenue_cents) })),
+  };
+}
+
 async function listOrders(filters) {
   return (await orderRepo.list(filters)).map(toSummary);
 }
@@ -96,6 +112,7 @@ async function createOrder({ customerId, items, idempotencyKey }) {
       throw conflict('insufficient_stock', err.body?.message || 'Not enough stock', {
         orderId,
         productId: err.body?.productId,
+        available: err.body?.available,
       });
     }
     if (err instanceof HttpError && err.status === 404) {
@@ -149,4 +166,4 @@ async function updateStatus(id, status) {
   return getOrder(id);
 }
 
-module.exports = { createOrder, getOrder, listOrders, listCustomers, updateStatus, mergeItems };
+module.exports = { createOrder, getOrder, listOrders, dayStats, listCustomers, updateStatus, mergeItems };

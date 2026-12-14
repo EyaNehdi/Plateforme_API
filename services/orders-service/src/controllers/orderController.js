@@ -10,7 +10,17 @@ async function create(req, res) {
 }
 
 async function list(req, res) {
-  res.json(await orderService.listOrders({ status: req.query.status, limit: Number(req.query.limit || 20) }));
+  res.json(
+    await orderService.listOrders({
+      status: req.query.status,
+      productId: req.query.productId !== undefined ? Number(req.query.productId) : undefined,
+      limit: Number(req.query.limit || 20),
+    }),
+  );
+}
+
+async function stats(req, res) {
+  res.json(await orderService.dayStats());
 }
 
 async function getOne(req, res) {
@@ -25,4 +35,4 @@ async function customers(req, res) {
   res.json(await orderService.listCustomers());
 }
 
-module.exports = { create, list, getOne, updateStatus, customers };
+module.exports = { create, list, stats, getOne, updateStatus, customers };

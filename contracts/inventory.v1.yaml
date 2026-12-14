@@ -82,6 +82,24 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: deleteStock
+      summary: Remove the stock line of a product deleted from the catalog
+      description: Refused if the product was ever reserved (an ordered product is archived, not deleted).
+      x-roles: [admin, service_account]
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '204':
+          description: deleted
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: the product has reservations
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /v1/inventory/{productId}:
     put:

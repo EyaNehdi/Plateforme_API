@@ -48,6 +48,14 @@ function mergeItems(items) {
   return [...byProduct].map(([productId, quantity]) => ({ productId, quantity }));
 }
 
+async function deleteStock(productId) {
+  if (await stockRepo.hasReservations(productId)) {
+    throw conflict('has_reservations', `Product ${productId} was ordered, archive it instead`);
+  }
+  if (!(await stockRepo.remove(productId))) throw notFound(`No stock for product ${productId}`);
+  logger.info(`stock line of product ${productId} deleted`);
+}
+
 async function reserve(orderId, items) {
   const wanted = mergeItems(items);
   return withTransaction(async (db) => {
@@ -116,4 +124,4 @@ async function listWarehouses() {
   return (await warehouseRepo.listWithStock()).map(toWarehouse);
 }
 
-module.exports = { listStock, getStock, createStock, updateStock, reserve, release, confirm, listWarehouses, mergeItems };
+module.exports = { listStock, getStock, createStock, updateStock, deleteStock, reserve, release, confirm, listWarehouses, mergeItems };

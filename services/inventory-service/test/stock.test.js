@@ -169,3 +169,24 @@ describe('warehouses', () => {
     expect(res.status).toBe(403);
   });
 });
+
+describe('delete', () => {
+  test('a product never reserved can be deleted', async () => {
+    stockRepo.hasReservations.mockResolvedValue(false);
+    stockRepo.remove.mockResolvedValue(true);
+    const res = await request(app).delete('/v1/stock/13').set('Authorization', service);
+    expect(res.status).toBe(204);
+  });
+
+  test('a product with reservations cannot -> 409', async () => {
+    stockRepo.hasReservations.mockResolvedValue(true);
+    const res = await request(app).delete('/v1/stock/5').set('Authorization', service);
+    expect(res.status).toBe(409);
+    expect(stockRepo.remove).not.toHaveBeenCalled();
+  });
+
+  test('logistics cannot delete a stock line -> 403', async () => {
+    const res = await request(app).delete('/v1/stock/5').set('Authorization', bearer(['logistics']));
+    expect(res.status).toBe(403);
+  });
+});

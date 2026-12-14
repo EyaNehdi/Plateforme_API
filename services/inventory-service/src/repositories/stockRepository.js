@@ -71,4 +71,24 @@ async function addQuantity(productId, delta, db) {
   );
 }
 
-module.exports = { list, findByProduct, insert, update, warehouseExists, lockProducts, addQuantity };
+async function hasReservations(productId, db = pool) {
+  const { rowCount } = await db.query('SELECT 1 FROM inventory.reservations WHERE product_id = $1 LIMIT 1', [productId]);
+  return rowCount > 0;
+}
+
+async function remove(productId, db = pool) {
+  const { rowCount } = await db.query('DELETE FROM inventory.stock WHERE product_id = $1', [productId]);
+  return rowCount > 0;
+}
+
+module.exports = {
+  list,
+  findByProduct,
+  insert,
+  update,
+  warehouseExists,
+  lockProducts,
+  addQuantity,
+  hasReservations,
+  remove,
+};

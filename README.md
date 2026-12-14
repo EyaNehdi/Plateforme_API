@@ -7,11 +7,12 @@ Data platform for Market (concert tickets + merch): microservices, API gateway, 
 Requirements: Docker Desktop running, Node 22 (only for the setup script and the tests).
 
 ```bash
-node scripts/init-env.js   # first time only: creates every .env with random passwords
+node scripts/init-env.js   # creates the missing .env files / keys with random passwords
 docker compose up -d       # starts everything
 ```
 
-`init-env.js` never overwrites an existing `.env`. The admin login is `ADMIN_EMAIL` /
+`init-env.js` never changes a value that is already there: it only adds what is missing,
+so run it again after a `git pull` that adds a service. The admin login is `ADMIN_EMAIL` /
 `ADMIN_PASSWORD` in the root `.env`; the demo accounts `catalog@`, `analyst@` and
 `logistics@market.local` use `DEMO_PASSWORD`.
 
@@ -24,15 +25,22 @@ docker compose up -d       # starts everything
 | orders-service | 3001 | Node / Express | PostgreSQL `orders` | `contracts/orders.v1.yaml` |
 | inventory-service | 3002 | Node / Express | PostgreSQL `inventory` | `contracts/inventory.v1.yaml` |
 | payment-service | 3003 | Node / Express | PostgreSQL `payments` | `contracts/payments.v1.yaml` |
-| catalog-service | 3004 | to do | MongoDB `catalog` | `contracts/catalog.v1.graphql` |
-| frontend | 3000 | React | - | calls the gateway only |
+| catalog-service | 3004 | Node / Apollo GraphQL | MongoDB `market.catalog` | `contracts/catalog.v1.graphql` |
+| frontend | 3000 | React | - | the 5 tabs, calls the gateway only (`frontend/README.md`) |
 
 The front and the outside world go through the gateway (`http://localhost:8000/v1/...`).
 Services call each other directly (`http://inventory-service:3002`) with a service token.
-Each Node service shows its contract as Swagger UI on `/docs` (e.g. http://localhost:3002/docs),
-and exposes `/health` and Prometheus `/metrics`.
+Each REST service shows its contract as Swagger UI on `/docs` (e.g. http://localhost:3002/docs);
+the catalog has the Apollo Sandbox on http://localhost:3004/v1/graphql (add an
+`Authorization: Bearer <token>` header in the sandbox). Every service exposes `/health` and
+Prometheus `/metrics`.
 
-See `contracts/README.md` for the shared rules (errors, JWT, roles).
+See `contracts/README.md` for the shared rules (errors, JWT, roles). `contracts/dashboard.v1.yaml`
+is the API the front expects from the streaming part (Kafka + Spark): until it is deployed,
+`/v1/dashboard/*` answers 503 and the overview uses `GET /v1/orders/stats`.
+
+The gateway also serves `/v1/platform/health/<orders|inventory|payments|catalog>` (the
+Observabilité tab). Demo steps for the jury: `docs/demo.md`.
 
 ## Creating an order (Saga)
 
@@ -56,7 +64,7 @@ open circuit. `docker compose start inventory-service`: after 15 s orders work a
 ## Tests
 
 ```bash
-cd services/orders-service && npm install && npm test     # same for inventory-service, payment-service
+cd services/orders-service && npm install && npm test     # same for inventory, payment, catalog
 ```
 
 They also run on every push (`.github/workflows/ci.yml`), with the auth-service Maven build.
@@ -96,6 +104,20 @@ New connection > PostgreSQL:
 docker compose down -v
 docker compose up -d
 ```
+
+## Database (MongoDB, catalog)
+
+Nothing to set up by hand. On its first start (empty `mongodata` volume) the `mongo` container
+runs `db/mongo-init/01_catalog.js`, which creates:
+
+- the `catalog_svc` login (readWrite on `market` only, password `CATALOG_DB_PASSWORD`);
+- the indexes: unique `product_id`, `category`, `status`, and a text index on name + description;
+- the 12 dev products, with the same `product_id` as `inventory.stock`.
+
+Connect with MongoDB Compass: `mongodb://root:<MONGO_ROOT_PASSWORD>@localhost:27018/?authSource=admin`
+(port 27018 so a local MongoDB on 27017 is not in the way). Products are created through the
+GraphQL API, never by hand, so their stock line in inventory-service is created with them.
+To start again from the init script: `docker compose down` then `docker volume rm plateforme_api_mongodata`.
 
 ### Run a service outside Docker
 

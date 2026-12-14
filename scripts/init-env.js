@@ -1,5 +1,6 @@
 // Creates every .env needed to run the project, with random passwords.
-// Existing files are never overwritten.  Usage: node scripts/init-env.js
+// Existing values are never changed: only the missing keys are added.
+// Usage: node scripts/init-env.js
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -19,13 +20,35 @@ function readEnv(file) {
 
 function writeEnv(relative, values) {
   const file = path.join(root, relative);
-  if (fs.existsSync(file)) {
-    console.log(`kept     ${relative} (already exists)`);
+  const lines = (entries) => entries.map(([k, v]) => `${k}=${v}`).join('\n');
+  const existing = readEnv(file);
+  if (!existing) {
+    fs.writeFileSync(file, `${lines(Object.entries(values))}\n`);
+    console.log(`created  ${relative}`);
     return;
   }
-  const content = Object.entries(values).map(([k, v]) => `${k}=${v}`).join('\n');
-  fs.writeFileSync(file, `${content}\n`);
-  console.log(`created  ${relative}`);
+  const missing = Object.entries(values).filter(([k]) => !(k in existing));
+  if (missing.length === 0) {
+    console.log(`kept     ${relative}`);
+    return;
+  }
+  const before = fs.readFileSync(file, 'utf8');
+  const sep = before.endsWith('\n') || before === '' ? '' : '\n';
+  fs.appendFileSync(file, `${sep}${lines(missing)}\n`);
+  console.log(`updated  ${relative} (added ${missing.map(([k]) => k).join(', ')})`);
+}
+
+// SERVICE_API_KEYS is one line: a client missing from it is appended to that line
+function addServiceKeys(relative, keys) {
+  const file = path.join(root, relative);
+  const content = fs.readFileSync(file, 'utf8');
+  const current = readEnv(file).SERVICE_API_KEYS || '';
+  const known = current.split(',').filter(Boolean).map((pair) => pair.split(':')[0]);
+  const toAdd = Object.entries(keys).filter(([name]) => !known.includes(name));
+  if (toAdd.length === 0) return;
+  const value = [current, ...toAdd.map(([n, k]) => `${n}:${k}`)].filter(Boolean).join(',');
+  fs.writeFileSync(file, content.replace(/^SERVICE_API_KEYS=.*$/m, `SERVICE_API_KEYS=${value}`));
+  console.log(`updated  ${relative} (SERVICE_API_KEYS + ${toAdd.map(([n]) => n).join(', ')})`);
 }
 
 // values already chosen on this PC are reused so every file stays consistent
@@ -41,12 +64,16 @@ const db = {
   ORDERS_DB_PASSWORD: rootEnv.ORDERS_DB_PASSWORD || random(12),
   INVENTORY_DB_PASSWORD: rootEnv.INVENTORY_DB_PASSWORD || random(12),
   PAYMENTS_DB_PASSWORD: rootEnv.PAYMENTS_DB_PASSWORD || random(12),
+  MONGO_ROOT_USER: rootEnv.MONGO_ROOT_USER || 'root',
+  MONGO_ROOT_PASSWORD: rootEnv.MONGO_ROOT_PASSWORD || random(12),
+  CATALOG_DB_PASSWORD: rootEnv.CATALOG_DB_PASSWORD || random(12),
   ADMIN_EMAIL: rootEnv.ADMIN_EMAIL || 'admin@market.local',
   ADMIN_PASSWORD: rootEnv.ADMIN_PASSWORD || random(8),
   DEMO_PASSWORD: rootEnv.DEMO_PASSWORD || random(8),
 };
 const jwtSecret = authEnv.JWT_SECRET || crypto.randomBytes(32).toString('base64');
 const ordersKey = keyOf('orders-service') || random();
+const catalogKey = keyOf('catalog-service') || random();
 const dashboardKey = keyOf('dashboard-api') || random();
 
 writeEnv('.env', db);
@@ -55,7 +82,12 @@ writeEnv('services/auth-service/.env', {
   DB_USER: 'auth_svc',
   DB_PASSWORD: db.AUTH_DB_PASSWORD,
   JWT_SECRET: jwtSecret,
-  SERVICE_API_KEYS: `orders-service:${ordersKey},dashboard-api:${dashboardKey}`,
+  SERVICE_API_KEYS: `orders-service:${ordersKey},catalog-service:${catalogKey},dashboard-api:${dashboardKey}`,
+});
+addServiceKeys('services/auth-service/.env', {
+  'orders-service': ordersKey,
+  'catalog-service': catalogKey,
+  'dashboard-api': dashboardKey,
 });
 writeEnv('services/orders-service/.env', {
   DB_USER: 'orders_svc',
@@ -73,6 +105,12 @@ writeEnv('services/payment-service/.env', {
   DB_USER: 'payments_svc',
   DB_PASSWORD: db.PAYMENTS_DB_PASSWORD,
   JWT_SECRET: jwtSecret,
+});
+writeEnv('services/catalog-service/.env', {
+  MONGO_URL: `mongodb://catalog_svc:${db.CATALOG_DB_PASSWORD}@localhost:27018/market?authSource=market`,
+  JWT_SECRET: jwtSecret,
+  SERVICE_CLIENT_ID: 'catalog-service',
+  SERVICE_API_KEY: catalogKey,
 });
 
 console.log(`\nadmin login: ${db.ADMIN_EMAIL} / password in .env (ADMIN_PASSWORD)`);

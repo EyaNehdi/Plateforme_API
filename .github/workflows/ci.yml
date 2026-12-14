@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [orders-service, inventory-service, payment-service]
+        service: [orders-service, inventory-service, payment-service, catalog-service]
     defaults:
       run:
         working-directory: services/${{ matrix.service }}
@@ -46,4 +46,4 @@ jobs:
       - name: Build every image of docker-compose
         run: |
           node scripts/init-env.js
-          docker compose build orders-service inventory-service payment-service auth-service
+          docker compose build orders-service inventory-service payment-service catalog-service auth-service
