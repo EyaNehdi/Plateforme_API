@@ -1,0 +1,37 @@
+NOTICE:  database "market_perf" does not exist, skipping
+=== AVANT : pas d'index sur order_id
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
+ Gather (actual time=36.321..87.334 rows=2.00 loops=1)
+   Workers Planned: 2
+   Workers Launched: 2
+   Buffers: shared hit=7353
+   ->  Parallel Seq Scan on order_items (actual time=35.896..47.364 rows=0.67 loops=3)
+         Filter: (order_id = 123456)
+         Rows Removed by Filter: 333333
+         Buffers: shared hit=7353
+ Planning:
+   Buffers: shared hit=39
+ Planning Time: 0.667 ms
+ Execution Time: 87.396 ms
+(12 rows)
+
+=== APRÈS : index idx_order_items_order
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
+ Index Scan using idx_order_items_order on order_items (actual time=0.197..0.202 rows=2.00 loops=1)
+   Index Cond: (order_id = 123456)
+   Index Searches: 1
+   Buffers: shared hit=1 read=3
+ Planning:
+   Buffers: shared hit=17 read=1
+ Planning Time: 1.238 ms
+ Execution Time: 0.267 ms
+(8 rows)
+
+=== taille de l'index
+ index_size | table_size 
+------------+------------
+ 17 MB      | 57 MB
+(1 row)
+

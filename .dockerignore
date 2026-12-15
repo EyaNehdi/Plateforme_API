@@ -1,0 +1,9 @@
+# context of the Node services (built from the repo root)
+.git
+**/node_modules
+**/.env
+frontend
+db
+gateway
+services/auth-service
+kafka

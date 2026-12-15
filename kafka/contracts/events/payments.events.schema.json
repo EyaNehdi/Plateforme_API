@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "payments.events.schema.json",
+  "title": "Payload du topic payments.events",
+  "x-topic": "payments.events",
+  "x-event-types": [
+    "payment_authorized",
+    "payment_refused"
+  ],
+  "type": "object",
+  "required": [
+    "payment_id",
+    "order_id",
+    "amount_cents",
+    "status"
+  ],
+  "properties": {
+    "payment_id": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "order_id": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "customer_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "amount_cents": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "enum": [
+        "AUTHORIZED",
+        "REFUSED"
+      ]
+    },
+    "refusal_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "card_fingerprint": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

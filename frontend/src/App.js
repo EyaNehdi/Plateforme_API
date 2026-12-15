@@ -1,84 +1,45 @@
-/**
-=========================================================
-* Material Kit 2 React - v2.1.0
-=========================================================
+import PropTypes from "prop-types";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { CssBaseline, ThemeProvider } from "@mui/material";
+import theme from "theme";
+import { useAuth } from "context/authContext";
+import Layout from "components/Layout";
+import Login from "pages/Login";
+import { TABS } from "tabs";
+import { hasRole } from "utils/roles";
 
-* Product Page: https://www.creative-tim.com/product/material-kit-react
-* Copyright 2023 Creative Tim (https://www.creative-tim.com)
+function RequireLogin({ children }) {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return null;
+  if (!user) return <Navigate to="/login" state={{ from: location }} replace />;
+  return children;
+}
 
-Coded by www.creative-tim.com
-
- =========================================================
-
-* The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-*/
-
-import { useEffect } from "react";
-
-// react-router components
-import { Routes, Route, Navigate, useLocation } from "react-router-dom";
-
-// @mui material components
-import { ThemeProvider } from "@mui/material/styles";
-import CssBaseline from "@mui/material/CssBaseline";
-
-// Material Kit 2 React themes
-import theme from "assets/theme";
-import Presentation from "layouts/pages/presentation";
-
-// Material Kit 2 React routes
-import routes from "routes";
-
-import SignUp from "pages/LandingPages/SignUp";
-import ProtectedRoute from "components/protectedRoute/index";
-import { Account, Admin } from "pages/Protected/page_test";
+RequireLogin.propTypes = { children: PropTypes.node.isRequired };
 
 export default function App() {
-  const { pathname } = useLocation();
-
-  // Setting page scroll to 0 when changing the route
-  useEffect(() => {
-    document.documentElement.scrollTop = 0;
-    document.scrollingElement.scrollTop = 0;
-  }, [pathname]);
-
-  const getRoutes = (allRoutes) =>
-    allRoutes.map((route) => {
-      if (route.collapse) {
-        return getRoutes(route.collapse);
-      }
-
-      if (route.route) {
-        return <Route exact path={route.route} element={route.component} key={route.key} />;
-      }
-
-      return null;
-    });
+  const { user } = useAuth();
+  const tabs = TABS.filter((tab) => hasRole(user, tab.roles));
+  const home = tabs[0]?.path || "/login";
 
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <Routes>
-        {getRoutes(routes)}
-        <Route path="/pages/authentication/sign-up" element={<SignUp />} />
+        <Route path="/login" element={<Login />} />
         <Route
-          path="/account"
           element={
-            <ProtectedRoute>
-              <Account />
-            </ProtectedRoute>
+            <RequireLogin>
+              <Layout />
+            </RequireLogin>
           }
-        />
-        <Route
-          path="/admin"
-          element={
-            <ProtectedRoute roles={["ADMIN"]}>
-              <Admin />
-            </ProtectedRoute>
-          }
-        />
-        <Route path="/presentation" element={<Presentation />} />
-        <Route path="*" element={<Navigate to="/presentation" />} />
+        >
+          {tabs.map((tab) => (
+            <Route key={tab.path} path={tab.path} element={tab.element} />
+          ))}
+          <Route path="*" element={<Navigate to={home} replace />} />
+        </Route>
       </Routes>
     </ThemeProvider>
   );

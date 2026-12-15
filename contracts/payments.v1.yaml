@@ -1,0 +1,179 @@
+openapi: 3.0.3
+info:
+  title: Market - payment-service
+  version: 1.0.0
+  description: |
+    Simulated payments. Rule of the exercise: an amount above 200 EUR (20000 cents) is refused.
+    One payment per order: orderId is the idempotency key.
+
+    Only services record payments (role service_account), as in the RBAC matrix.
+servers:
+  - url: http://localhost:8000
+    description: through the API gateway
+  - url: http://localhost:3003
+    description: direct (dev)
+
+security:
+  - bearerAuth: []
+
+paths:
+  /v1/payments:
+    post:
+      operationId: createPayment
+      summary: Pay an order (idempotent on orderId)
+      description: |
+        First call: 201 with status accepted or refused.
+        Same orderId and amount again: 200 with the payment already recorded, nothing is charged twice.
+        Same orderId with another amount: 409.
+      x-roles: [service_account]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaymentRequest' }
+      responses:
+        '201':
+          description: payment recorded (look at status)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '200':
+          description: payment already recorded for this order (replay)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: a payment with another amount exists for this order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    get:
+      operationId: listPayments
+      summary: Payments, most recent first
+      x-roles: [admin, service_account]
+      parameters:
+        - name: orderId
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: payments
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Payment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/payments/{id}:
+    get:
+      operationId: getPayment
+      summary: One payment
+      x-roles: [admin, service_account]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: payment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /health:
+    get:
+      operationId: health
+      summary: Service health (no token needed)
+      security: []
+      responses:
+        '200':
+          description: up
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '503':
+          description: database unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: service token from POST /v1/auth/service-token (role service_account)
+
+  responses:
+    BadRequest:
+      description: request does not match this contract
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: missing, invalid or expired token
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: the role of the token does not allow this action
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: { type: string, example: forbidden }
+        message: { type: string }
+
+    PaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [orderId, amountCents]
+      properties:
+        orderId: { type: integer, minimum: 1 }
+        amountCents: { type: integer, minimum: 0 }
+
+    Payment:
+      type: object
+      required: [id, orderId, amountCents, status, reason, createdAt]
+      properties:
+        id: { type: integer }
+        orderId: { type: integer }
+        amountCents: { type: integer }
+        status: { type: string, enum: [accepted, refused] }
+        reason:
+          type: string
+          nullable: true
+          description: why it was refused (amount_over_limit)
+        createdAt: { type: string, format: date-time }
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        checks:
+          type: object
+          additionalProperties: { type: string }

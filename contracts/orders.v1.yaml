@@ -1,0 +1,344 @@
+openapi: 3.0.3
+info:
+  title: Market - orders-service
+  version: 1.0.0
+  description: |
+    Orders of the customers. Creating an order runs a Saga over 3 services:
+      1. catalog-service  : price and status of each product
+      2. inventory-service: reserve the stock          (compensation: release)
+      3. payment-service  : pay the total              (refused -> release the stock)
+
+    The order is saved in one transaction (order + lines) before the Saga starts,
+    with status pending, then ends as paid, payment_failed or cancelled.
+servers:
+  - url: http://localhost:8000
+    description: through the API gateway
+  - url: http://localhost:3001
+    description: direct (dev)
+
+security:
+  - bearerAuth: []
+
+paths:
+  /v1/orders:
+    post:
+      operationId: createOrder
+      summary: Create and pay an order
+      x-roles: [admin, service_account]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: same key sent twice = the order is created once, the second call returns it with 200
+          schema: { type: string, minLength: 8, maxLength: 100 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateOrderRequest' }
+      responses:
+        '201':
+          description: order created, status paid or payment_failed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '200':
+          description: order already created with this Idempotency-Key (replay)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: unknown customer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: not enough stock (order saved as cancelled)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: unknown or archived product
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: a service needed by the Saga is down or its circuit breaker is open
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DependencyError' }
+    get:
+      operationId: listOrders
+      summary: Recent orders, most recent first
+      x-roles: [admin, analyst, logistics, service_account]
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/OrderStatus' }
+        - name: productId
+          in: query
+          description: only orders containing this product (used by the catalog before deleting a product)
+          schema: { type: integer, minimum: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: orders
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/OrderSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/orders/stats:
+    get:
+      operationId: orderStats
+      summary: Figures of the day (Paris time) for the overview screen, until the streaming KPIs exist
+      description: Counted orders are paid, preparing and delivered. byHour always has 24 entries.
+      x-roles: [admin, catalog_manager, analyst, logistics]
+      responses:
+        '200':
+          description: figures of today, with yesterday for comparison
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderStats' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/orders/{id}:
+    get:
+      operationId: getOrder
+      summary: One order with its lines
+      x-roles: [admin, analyst, logistics, service_account]
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/orders/{id}/status:
+    patch:
+      operationId: updateOrderStatus
+      summary: Move a paid order forward (paid -> preparing -> delivered)
+      x-roles: [admin]
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { type: string, enum: [preparing, delivered] }
+      responses:
+        '200':
+          description: updated order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: transition not allowed from the current status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /v1/customers:
+    get:
+      operationId: listCustomers
+      summary: Customers of the site (not the Market team)
+      x-roles: [admin, service_account]
+      responses:
+        '200':
+          description: customers
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Customer' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /health:
+    get:
+      operationId: health
+      summary: Service health with the state of each circuit breaker (no token needed)
+      security: []
+      responses:
+        '200':
+          description: up
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '503':
+          description: database unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: access token from POST /v1/auth/login, or a service token from POST /v1/auth/service-token
+
+  parameters:
+    OrderId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+
+  responses:
+    BadRequest:
+      description: request does not match this contract
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: missing, invalid or expired token
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: the role of the token does not allow this action
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: { type: string, example: forbidden }
+        message: { type: string }
+
+    DependencyError:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - type: object
+          properties:
+            dependency: { type: string, example: inventory-service }
+
+    OrderStats:
+      type: object
+      required: [ordersCount, paidCount, revenueCents, averageBasketCents, paymentFailedCount, pendingCount, yesterday, byHour]
+      properties:
+        timezone: { type: string, example: Europe/Paris }
+        ordersCount: { type: integer }
+        paidCount: { type: integer }
+        revenueCents: { type: integer }
+        averageBasketCents: { type: integer }
+        paymentFailedCount: { type: integer }
+        pendingCount: { type: integer }
+        yesterday:
+          type: object
+          properties:
+            ordersCount: { type: integer }
+            revenueCents: { type: integer }
+        byHour:
+          type: array
+          items:
+            type: object
+            properties:
+              hour: { type: integer, minimum: 0, maximum: 23 }
+              orders: { type: integer }
+              revenueCents: { type: integer }
+
+    OrderStatus:
+      type: string
+      enum: [pending, paid, preparing, payment_failed, delivered, cancelled]
+
+    CreateOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [customerId, items]
+      properties:
+        customerId: { type: integer, minimum: 1 }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [productId, quantity]
+            properties:
+              productId: { type: integer, minimum: 1 }
+              quantity: { type: integer, minimum: 1, maximum: 100 }
+
+    OrderItem:
+      type: object
+      required: [productId, quantity, unitPriceCents]
+      properties:
+        productId: { type: integer }
+        quantity: { type: integer }
+        unitPriceCents: { type: integer, description: price taken from the catalog when ordering }
+
+    OrderSummary:
+      type: object
+      required: [id, customerId, customerName, totalCents, status, createdAt]
+      properties:
+        id: { type: integer }
+        customerId: { type: integer }
+        customerName: { type: string }
+        totalCents: { type: integer }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        createdAt: { type: string, format: date-time }
+
+    Order:
+      allOf:
+        - $ref: '#/components/schemas/OrderSummary'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/OrderItem' }
+
+    Customer:
+      type: object
+      required: [id, name, email]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string }
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        checks:
+          type: object
+          additionalProperties: { type: string }
+        circuits:
+          type: object
+          description: state of the circuit breaker towards each service (closed, open, half_open)
+          additionalProperties: { type: string }

@@ -1,0 +1,153 @@
+openapi: 3.0.3
+info:
+  title: Market - dashboard API (streaming figures)
+  version: 1.1.0
+  description: |
+    Read-only API that serves what Kafka + Spark Streaming computed (PostgreSQL schema analytics,
+    login analytics_reader: it cannot write anything). Used by the overview screen of the front
+    (frontend/src/services/dashboard.js); while it does not answer, the screen falls back on
+    GET /v1/orders/stats.
+
+    Behind the gateway: http://localhost:8000/v1/dashboard/... -> dashboard-api:3005
+    Roles (brief, "Voir le tableau de bord"): admin, catalog_manager, analyst, logistics.
+    Same error format and JWT rules as the other services (contracts/README.md).
+servers:
+  - url: http://localhost:8000
+security:
+  - bearerAuth: []
+
+paths:
+  /v1/dashboard/summary:
+    get:
+      operationId: dashboardSummary
+      summary: Figures of today (Paris time), sum of the 1-minute windows computed by Spark
+      description: Same fields as OrderStats in orders.v1.yaml, so the screen works with both.
+      x-roles: [admin, catalog_manager, analyst, logistics]
+      responses:
+        '200':
+          description: figures of today
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Summary' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+
+  /v1/dashboard/alerts:
+    get:
+      operationId: dashboardAlerts
+      summary: Latest alerts detected by the stream, newest first (the screen polls every 5 s)
+      x-roles: [admin, catalog_manager, analyst, logistics]
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+      responses:
+        '200':
+          description: alerts
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Alert' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+
+  /v1/dashboard/stream:
+    get:
+      operationId: dashboardStream
+      summary: Health of the streaming pipeline, from the last micro-batch of each Spark query
+      description: |
+        Kafka lag (messages not read yet), input rate, batch duration. A query is "degraded"
+        when its lag is over 1000 messages (target of the brief for the admin role). Spark only
+        records a batch when there is data: an old lastBatchAt means no traffic, not a failure
+        (a stopped Spark is detected by Prometheus).
+      x-roles: [admin, catalog_manager, analyst, logistics]
+      responses:
+        '200':
+          description: one entry per Spark query
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, queries]
+                properties:
+                  status: { type: string, enum: [ok, degraded] }
+                  queries:
+                    type: array
+                    items: { $ref: '#/components/schemas/StreamQuery' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+
+  responses:
+    Error:
+      description: error
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, message]
+            properties:
+              error: { type: string }
+              message: { type: string }
+
+  schemas:
+    Summary:
+      type: object
+      required: [ordersCount, paidCount, revenueCents, averageBasketCents, paymentFailedCount, yesterday, byHour]
+      properties:
+        timezone: { type: string, example: Europe/Paris }
+        ordersCount: { type: integer, description: orders created today }
+        paidCount: { type: integer }
+        revenueCents: { type: integer, description: paid orders only }
+        averageBasketCents: { type: integer }
+        paymentFailedCount: { type: integer }
+        yesterday:
+          type: object
+          properties:
+            ordersCount: { type: integer }
+            revenueCents: { type: integer }
+        byHour:
+          type: array
+          description: 24 entries, hour 0 to 23 (Paris time)
+          items:
+            type: object
+            properties:
+              hour: { type: integer }
+              orders: { type: integer }
+              revenueCents: { type: integer }
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: end of the last window processed
+
+    Alert:
+      type: object
+      required: [id, type, severity, message, createdAt]
+      properties:
+        id: { type: string, description: alert_id computed by Spark (md5) }
+        type:
+          type: string
+          enum: [SCALPING_SUSPECTED, PAYMENT_FAILURE_SPIKE, CONCERT_NEARLY_SOLD_OUT, MERCH_LOW_STOCK, WAREHOUSE_SATURATION, ABANDONED_CART]
+        severity: { type: string, enum: [critical, warning, info] }
+        message: { type: string, example: Concert 3 rempli à 95 % }
+        entityKey: { type: string, description: 'customer, product, warehouse or session concerned' }
+        productId: { type: integer, nullable: true, description: set for the stock alerts }
+        metricValue: { type: number, nullable: true }
+        windowStart: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    StreamQuery:
+      type: object
+      properties:
+        query: { type: string, example: kpi_minute }
+        status: { type: string, enum: [ok, degraded] }
+        lastBatchAt: { type: string, format: date-time }
+        batchId: { type: integer }
+        inputRowsPerSecond: { type: number, nullable: true }
+        batchDurationMs: { type: integer, nullable: true }
+        kafkaLag: { type: integer, nullable: true }

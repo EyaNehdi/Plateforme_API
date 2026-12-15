@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "catalog.events.schema.json",
+  "title": "Payload du topic catalog.events",
+  "x-topic": "catalog.events",
+  "x-event-types": [
+    "product_created",
+    "product_updated",
+    "product_archived"
+  ],
+  "type": "object",
+  "required": [
+    "product_id"
+  ],
+  "properties": {
+    "product_id": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "kind": {
+      "enum": [
+        "concert",
+        "merch"
+      ]
+    },
+    "venue_id": {
+      "type": "string"
+    },
+    "ticket_categories": {
+      "type": "array"
+    },
+    "variants": {
+      "type": "array"
+    },
+    "changed": {
+      "type": "array"
+    }
+  }
+}

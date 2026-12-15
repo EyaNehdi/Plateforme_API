@@ -1,0 +1,10 @@
+# Bibliothèques Python de l'image market/spark (versions figées).
+# delta-spark==3.2.1 n'est PAS ici : le Dockerfile l'installe à part avec --no-deps,
+# sinon pip installerait le paquet pyspark en plus de celui de l'image (deux PySpark).
+
+# Upserts PostgreSQL (INSERT ... ON CONFLICT) depuis foreachBatch : le JDBC de Spark ne sait faire que des INSERT
+psycopg2-binary==2.9.10
+# Lag réel du flux (progress_listener) : lecture des derniers offsets Kafka. Même version que mock_producer
+confluent-kafka==2.6.1
+# Phase 3 : export du catalogue MongoDB vers la zone raw
+pymongo==4.10.1

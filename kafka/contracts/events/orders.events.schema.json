@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "orders.events.schema.json",
+  "title": "Payload du topic orders.events",
+  "x-topic": "orders.events",
+  "x-event-types": [
+    "order_created",
+    "order_paid",
+    "order_payment_failed",
+    "order_out_of_stock",
+    "order_cancelled"
+  ],
+  "type": "object",
+  "required": [
+    "order_id",
+    "customer_id",
+    "status",
+    "total_cents",
+    "ticket_qty",
+    "merch_qty",
+    "lines"
+  ],
+  "properties": {
+    "order_id": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "customer_id": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "customer_email": {
+      "type": "string",
+      "format": "email"
+    },
+    "status": {
+      "enum": [
+        "PENDING",
+        "PAID",
+        "PAYMENT_FAILED",
+        "OUT_OF_STOCK",
+        "CANCELLED",
+        "IN_PREPARATION",
+        "DELIVERED"
+      ]
+    },
+    "total_cents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "ticket_qty": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "merch_qty": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "channel": {
+      "enum": [
+        "web",
+        "mobile",
+        "box_office"
+      ]
+    },
+    "failure_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "card_fingerprint": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "lines": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "item_type",
+          "product_id",
+          "quantity",
+          "unit_price_cents"
+        ],
+        "properties": {
+          "item_type": {
+            "enum": [
+              "TICKET",
+              "MERCH"
+            ]
+          },
+          "product_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "category_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sku": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "unit_price_cents": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

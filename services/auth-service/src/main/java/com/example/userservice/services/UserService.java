@@ -1,9 +1,14 @@
 package com.example.userservice.services;
 
+import com.example.userservice.dtos.CreateUserRequest;
 import com.example.userservice.entities.User;
 
+import java.util.List;
+
 public interface UserService {
-    boolean existsByEmail(String email);
+    User getById(Integer id);
     User getByEmail(String email);
-    User save(User user);
+    List<User> findAll();
+    User create(CreateUserRequest request);
+    User updateRoles(Integer id, List<String> roleNames);
 }

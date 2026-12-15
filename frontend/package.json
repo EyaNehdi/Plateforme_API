@@ -1,38 +1,21 @@
 {
-  "name": "material-kit-2-react",
-  "version": "2.1.0",
+  "name": "market-frontend",
+  "version": "1.0.0",
   "private": true,
-  "author": "Creative Tim",
-  "license": "See license in https://www.creative-tim.com/license",
-  "description": "React version of Material Kit 2 by Creative Tim",
-  "bugs": {
-    "url": "https://github.com/creativetimofficial/ct-material-kit-react/issues"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/creativetimofficial/ct-material-kit-react.git"
-  },
+  "description": "Market back-office: overview, orders, catalog, logistics, observability",
   "dependencies": {
-    "@emotion/cache": "11.10.7",
     "@emotion/react": "11.10.6",
     "@emotion/styled": "11.10.6",
     "@mui/icons-material": "5.11.16",
     "@mui/material": "5.12.0",
-    "@mui/styled-engine": "5.12.0",
     "@testing-library/jest-dom": "5.16.5",
     "@testing-library/react": "14.0.0",
     "@testing-library/user-event": "14.4.3",
-    "chroma-js": "2.4.2",
-    "flatpickr": "4.6.13",
     "prop-types": "15.8.1",
     "react": "18.2.0",
-    "react-copy-to-clipboard": "5.1.0",
-    "react-countup": "6.4.2",
     "react-dom": "18.2.0",
-    "react-flatpickr": "3.10.13",
     "react-router-dom": "6.10.0",
     "react-scripts": "5.0.1",
-    "react-syntax-highlighter": "15.5.0",
     "web-vitals": "3.3.1"
   },
   "scripts": {

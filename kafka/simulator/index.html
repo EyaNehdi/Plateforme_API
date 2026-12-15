@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Market - simulateur de démo</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 900px; color: #222; }
+  h1 { font-size: 1.4rem; margin-bottom: .2rem; }
+  p.hint { color: #666; margin-top: 0; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: .8rem; margin: 1.2rem 0; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: .8rem 1rem; }
+  .card h2 { font-size: 1rem; margin: 0 0 .3rem; }
+  .card p { font-size: .85rem; color: #555; margin: 0 0 .6rem; }
+  button { padding: .4rem .9rem; border-radius: 6px; border: 1px solid #1976d2; background: #1976d2; color: #fff; cursor: pointer; }
+  button.secondary { background: #fff; color: #1976d2; }
+  button:disabled { opacity: .4; cursor: default; }
+  #status { font-size: .9rem; margin-bottom: .5rem; }
+  #log { background: #111; color: #ddd; font: .8rem/1.4 monospace; padding: .8rem; border-radius: 8px; height: 320px; overflow-y: auto; white-space: pre; }
+  .links a { margin-right: 1rem; font-size: .9rem; }
+</style>
+</head>
+<body>
+<h1>Market : simulateur de démo</h1>
+<p class="hint">Des visiteurs fictifs : leurs clics vont dans Kafka (clickstream), leurs commandes passent par la vraie passerelle.</p>
+
+<div class="grid">
+  <div class="card">
+    <h2>Trafic de la boutique</h2>
+    <p>Un visiteur toutes les 2 s environ : la moitié achète, les autres abandonnent leur panier (alerte ABANDONED_CART).</p>
+    <button id="start" onclick="post('/api/traffic/start')">Démarrer</button>
+    <button id="stop" class="secondary" onclick="post('/api/traffic/stop')">Arrêter</button>
+  </div>
+  <div class="card">
+    <h2>Ouverture de vente</h2>
+    <p>Ruée sur un concert jusqu'à la rupture (alertes CONCERT_NEARLY_SOLD_OUT). Vide vraiment le stock du produit.</p>
+    <button class="scenario" onclick="post('/api/scenario/rush')">Lancer</button>
+  </div>
+  <div class="card">
+    <h2>Bot de revente</h2>
+    <p>Un même client passe 6 commandes de 4 billets en 15 s (alerte SCALPING_SUSPECTED).</p>
+    <button class="scenario" onclick="post('/api/scenario/bot')">Lancer</button>
+  </div>
+  <div class="card">
+    <h2>Pannes de paiement</h2>
+    <p>14 commandes en quelques secondes, la moitié au-dessus de 200 EUR (alerte PAYMENT_FAILURE_SPIKE).</p>
+    <button class="scenario" onclick="post('/api/scenario/refusals')">Lancer</button>
+  </div>
+</div>
+
+<div id="status"></div>
+<div id="log"></div>
+<p class="links">
+  <a href="http://localhost:3000" target="_blank">Back-office</a>
+  <a href="http://localhost:8085" target="_blank">Kafka UI</a>
+  <a href="http://localhost:4040/StreamingQuery/" target="_blank">Spark Streaming</a>
+</p>
+
+<script>
+async function post(path) {
+  const res = await fetch(path, { method: 'POST' });
+  if (res.status === 409) alert('Un scénario tourne déjà, attendez la fin.');
+  refresh();
+}
+async function refresh() {
+  const s = await (await fetch('/api/status')).json();
+  document.getElementById('start').disabled = s.traffic;
+  document.getElementById('stop').disabled = !s.traffic;
+  document.querySelectorAll('.scenario').forEach((b) => (b.disabled = !!s.scenario));
+  const counts = Object.entries(s.results).map(([k, v]) => `${k}: ${v}`).join(' · ') || 'aucune commande';
+  document.getElementById('status').textContent =
+    `Trafic : ${s.traffic ? 'en cours' : 'arrêté'} · Scénario : ${s.scenario || 'aucun'} · ${counts}`;
+  document.getElementById('log').textContent = s.log.join('\n');
+}
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
