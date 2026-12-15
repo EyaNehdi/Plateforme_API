@@ -46,6 +46,12 @@ module.exports = {
     resetTimeoutMs: Number(process.env.CIRCUIT_RESET_MS || 15000),
   },
 
+  // Kafka: the outbox relay sends the events of the outbox table every relayMs
+  kafka: {
+    brokers: (process.env.KAFKA_BROKERS ?? 'localhost:29092').split(',').filter(Boolean),
+    relayMs: Number(process.env.OUTBOX_RELAY_MS || 1000),
+  },
+
   // pending orders older than this are finished by the recovery job
   stuckOrderSeconds: Number(process.env.STUCK_ORDER_SECONDS || 60),
 };

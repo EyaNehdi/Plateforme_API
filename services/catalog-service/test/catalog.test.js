@@ -4,10 +4,12 @@ jest.mock('../src/config/mongo', () => ({ connect: jest.fn(), getDb: jest.fn(), 
 jest.mock('../src/repositories/productRepository');
 jest.mock('../src/clients/inventoryClient');
 jest.mock('../src/clients/ordersClient');
+jest.mock('../src/events/outbox');
 
 const productRepo = require('../src/repositories/productRepository');
 const inventory = require('../src/clients/inventoryClient');
 const orders = require('../src/clients/ordersClient');
+const outbox = require('../src/events/outbox');
 const { DependencyError } = require('../src/exceptions/ApiError');
 const { createApp } = require('../src/app');
 const { bearer } = require('./token');
@@ -93,6 +95,7 @@ describe('create', () => {
     expect(res.body.errors).toBeUndefined();
     expect(res.body.data.createProduct).toEqual({ productId: 13, name: 'Bob', status: 'active', attributes: { couleur: 'vert' } });
     expect(inventory.createStock).toHaveBeenCalledWith(13, 2, 40);
+    expect(outbox.addEvent).toHaveBeenCalledWith('catalog.events', expect.objectContaining({ event_type: 'product_created', key: '13' }));
   });
 
   test('inventory down: the product is removed again and the error says why', async () => {
@@ -101,6 +104,7 @@ describe('create', () => {
 
     expect(res.body.errors[0].extensions).toMatchObject({ code: 'SERVICE_UNAVAILABLE', dependency: 'inventory-service' });
     expect(productRepo.remove).toHaveBeenCalledWith(13);
+    expect(outbox.addEvent).not.toHaveBeenCalled(); // rolled back: no product_created
   });
 
   test('negative price -> BAD_USER_INPUT', async () => {
@@ -121,12 +125,15 @@ describe('update, archive, delete', () => {
     expect(res.body.data.updateProduct).toEqual({ priceCents: 2900, name: 'T-shirt tournée 2027' });
     expect(productRepo.update).toHaveBeenCalledWith(5, expect.objectContaining({ price_cents: 2900 }));
     expect(productRepo.update.mock.calls[0][1]).not.toHaveProperty('name');
+    const [, event] = outbox.addEvent.mock.calls[0];
+    expect(event).toMatchObject({ event_type: 'product_updated', payload: { changed: ['price_cents'] } });
   });
 
   test('archive sets status inactive', async () => {
     productRepo.update.mockResolvedValue(doc({ status: 'inactive' }));
     const res = await gql('mutation { archiveProduct(productId: 5) { status } }', {}, bearer(['admin']));
     expect(res.body.data.archiveProduct.status).toBe('inactive');
+    expect(outbox.addEvent).toHaveBeenCalledWith('catalog.events', expect.objectContaining({ event_type: 'product_archived' }));
   });
 
   test('an ordered product cannot be deleted -> CONFLICT', async () => {

@@ -1,0 +1,90 @@
+# Technical alerts. Business alerts (scalping, low stock...) are computed by Spark
+# and stored in analytics.alerts; they are not duplicated here.
+groups:
+  - name: platform
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} ({{ $labels.instance }}) ne répond plus"
+          description: "Prometheus n'arrive plus à lire les métriques depuis 30 secondes."
+
+      - alert: HighErrorRate
+        expr: |
+          sum by (service) (rate(http_server_request_duration_seconds_count{status=~"5.."}[5m]))
+            / sum by (service) (rate(http_server_request_duration_seconds_count[5m])) > 0.05
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }} : {{ $value | humanizePercentage }} de réponses 5xx"
+          description: "Plus de 5 % d'erreurs serveur sur les 5 dernières minutes."
+
+      - alert: HighLatencyP95
+        expr: |
+          histogram_quantile(0.95,
+            sum by (service, le) (rate(http_server_request_duration_seconds_bucket{route!="unmatched"}[5m]))) > 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }} : p95 à {{ $value | humanizeDuration }}"
+          description: "95 % des requêtes devraient répondre en moins d'une seconde."
+
+      - alert: CircuitBreakerOpen
+        expr: circuit_breaker_state == 2
+        for: 10s
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }} a ouvert son circuit vers {{ $labels.dependency }}"
+          description: "Les appels vers {{ $labels.dependency }} échouent, ils sont coupés le temps qu'il revienne."
+
+      - alert: KafkaBrokerDown
+        expr: kafka_brokers < 1
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Plus aucun broker Kafka"
+          description: "Les événements restent dans les tables outbox jusqu'au retour de Kafka."
+
+      - alert: OutboxBacklog
+        expr: sum by (service) (outbox_pending_events) > 100
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }} : {{ $value }} événements pas encore publiés"
+          description: "Le relais outbox n'arrive plus à publier dans Kafka."
+
+      - alert: StreamingLagHigh
+        expr: max by (query) (market_stream_kafka_lag) > 1000
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Spark {{ $labels.query }} a {{ $value }} messages de retard"
+          description: "Retard Kafka relevé au dernier micro-batch (analytics.stream_progress)."
+
+      # Batch of the lakehouse (kafka/batch), read from analytics.batch_runs by dashboard-api
+      - alert: BatchFailed
+        expr: max(market_batch_last_run_failed) == 1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "La dernière exécution du batch lakehouse a échoué"
+          description: "Voir analytics.batch_runs (étape en échec) et analytics.quality_report si la barrière qualité a bloqué."
+
+      - alert: BatchStale
+        expr: time() - max(market_batch_last_success_timestamp_seconds) > 26 * 3600
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pas d'exécution complète du batch depuis {{ $value | humanizeDuration }}"
+          description: "Le batch tourne chaque nuit : les agrégats de la zone consumption ne sont plus à jour."

@@ -5,8 +5,11 @@ jest.mock('../src/config/db', () => ({
   withTransaction: jest.fn(),
 }));
 jest.mock('../src/repositories/paymentRepository');
+jest.mock('../src/events/outbox');
 
 const paymentRepo = require('../src/repositories/paymentRepository');
+const { withTransaction } = require('../src/config/db');
+const outbox = require('../src/events/outbox');
 const { createApp } = require('../src/app');
 const { bearer } = require('./token');
 
@@ -23,7 +26,10 @@ const row = (overrides) => ({
   ...overrides,
 });
 
-beforeEach(() => jest.resetAllMocks());
+beforeEach(() => {
+  jest.resetAllMocks();
+  withTransaction.mockImplementation((work) => work({}));
+});
 
 test('no token -> 401', async () => {
   const res = await request(app).post('/v1/payments').send({ orderId: 10, amountCents: 5000 });
@@ -60,6 +66,9 @@ test('up to 200 EUR is accepted', async () => {
 
   expect(res.status).toBe(201);
   expect(res.body).toMatchObject({ status: 'accepted', reason: null });
+  // the Kafka event is written in the same transaction as the payment
+  expect(outbox.addEvent).toHaveBeenCalledTimes(1);
+  expect(outbox.addEvent).toHaveBeenCalledWith({}, 'payments.events', expect.objectContaining({ event_type: 'payment_authorized' }));
 });
 
 test('above 200 EUR is refused', async () => {
@@ -69,6 +78,7 @@ test('above 200 EUR is refused', async () => {
 
   expect(res.status).toBe(201);
   expect(res.body).toMatchObject({ status: 'refused', reason: 'amount_over_limit' });
+  expect(outbox.addEvent).toHaveBeenCalledWith({}, 'payments.events', expect.objectContaining({ event_type: 'payment_refused' }));
 });
 
 test('same order twice -> 200, nothing charged again', async () => {
@@ -77,6 +87,7 @@ test('same order twice -> 200, nothing charged again', async () => {
 
   expect(res.status).toBe(200);
   expect(paymentRepo.insert).not.toHaveBeenCalled();
+  expect(outbox.addEvent).not.toHaveBeenCalled(); // a replay publishes nothing
 });
 
 test('same order with another amount -> 409', async () => {

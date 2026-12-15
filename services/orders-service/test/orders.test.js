@@ -5,6 +5,7 @@ jest.mock('../src/config/db', () => ({
   withTransaction: jest.fn(),
 }));
 jest.mock('../src/repositories/orderRepository');
+jest.mock('../src/events/outbox');
 jest.mock('../src/clients/catalogClient');
 jest.mock('../src/clients/inventoryClient');
 jest.mock('../src/clients/paymentsClient');

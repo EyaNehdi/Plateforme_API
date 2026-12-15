@@ -23,4 +23,11 @@ module.exports = {
   contractPath:
     process.env.CONTRACT_PATH || path.join(__dirname, '../../../../contracts/inventory.v1.yaml'),
   nearSaturationPercent: Number(process.env.NEAR_SATURATION_PERCENT || 90),
+  // merch stock at or under this level is low (sent in inventory.events, alert MERCH_LOW_STOCK)
+  lowStockThreshold: Number(process.env.LOW_STOCK_THRESHOLD || 50),
+  // Kafka: the outbox relay sends the events of the outbox table every relayMs
+  kafka: {
+    brokers: (process.env.KAFKA_BROKERS ?? 'localhost:29092').split(',').filter(Boolean),
+    relayMs: Number(process.env.OUTBOX_RELAY_MS || 1000),
+  },
 };

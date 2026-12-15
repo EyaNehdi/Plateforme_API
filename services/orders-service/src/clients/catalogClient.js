@@ -6,7 +6,7 @@ const catalog = createDependency('catalog-service');
 
 const PRODUCTS_QUERY = `
   query OrderProducts($ids: [Int!]!) {
-    productsByIds(productIds: $ids) { productId name priceCents status }
+    productsByIds(productIds: $ids) { productId name category priceCents status }
   }`;
 
 // Prices come from the catalog at the time of the order, never from the client

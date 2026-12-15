@@ -8,6 +8,7 @@ export const SERVICES = [
   { key: "inventory", label: "Service Stock" },
   { key: "payments", label: "Service Paiement" },
   { key: "catalog", label: "Service Catalogue" },
+  { key: "dashboard", label: "API Dashboard (Spark)" },
 ];
 
 // a service that does not answer within this time is shown as down

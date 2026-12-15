@@ -3,6 +3,9 @@ const config = require('../config');
 const logger = require('../config/logger');
 const { notFound, conflict } = require('../exceptions/ApiError');
 const { toPayment } = require('../dto/mappers');
+const { withTransaction } = require('../config/db');
+const outbox = require('../events/outbox');
+const { paymentEvent, TOPIC } = require('../events/paymentEvents');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -22,11 +25,19 @@ async function pay(orderId, amountCents) {
 
   const accepted = amountCents <= config.limitCents;
   try {
-    const row = await paymentRepo.insert({
-      orderId,
-      amountCents,
-      status: accepted ? 'accepted' : 'refused',
-      reason: accepted ? null : 'amount_over_limit',
+    // the payment and its Kafka event are saved together (outbox)
+    const row = await withTransaction(async (db) => {
+      const inserted = await paymentRepo.insert(
+        {
+          orderId,
+          amountCents,
+          status: accepted ? 'accepted' : 'refused',
+          reason: accepted ? null : 'amount_over_limit',
+        },
+        db,
+      );
+      await outbox.addEvent(db, TOPIC, paymentEvent(inserted));
+      return inserted;
     });
     logger.info(`order ${orderId} payment ${row.status} (${amountCents} cents)`);
     return { created: true, payment: toPayment(row) };

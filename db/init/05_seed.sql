@@ -28,3 +28,32 @@ INSERT INTO orders.customers (name, email) VALUES
     ('Sophie Durand', 'sophie.durand@example.com'),
     ('Marc Lefebvre', 'marc.lefebvre@example.com'),
     ('Inès Kaci',     'ines.kaci@example.com');
+
+-- 25 more customers: enough different buyers for the demo traffic (kafka/simulator),
+-- so that normal shoppers do not look like a resale bot (alert SCALPING_SUSPECTED)
+INSERT INTO orders.customers (name, email) VALUES
+    ('Lina Bernard', 'lina.bernard@example.com'),
+    ('Hugo Haddad', 'hugo.haddad@example.com'),
+    ('Noah Petit', 'noah.petit@example.com'),
+    ('Sarah Moreau', 'sarah.moreau@example.com'),
+    ('Adam Laurent', 'adam.laurent@example.com'),
+    ('Chloé Garcia', 'chloe.garcia@example.com'),
+    ('Manon Nguyen', 'manon.nguyen@example.com'),
+    ('Rayan Roux', 'rayan.roux@example.com'),
+    ('Jade Diallo', 'jade.diallo@example.com'),
+    ('Karim Fontaine', 'karim.fontaine@example.com'),
+    ('Emma Mercier', 'emma.mercier@example.com'),
+    ('Lucas Bouaziz', 'lucas.bouaziz@example.com'),
+    ('Léa Lambert', 'lea.lambert@example.com'),
+    ('Mehdi Faure', 'mehdi.faure@example.com'),
+    ('Camille Rousseau', 'camille.rousseau@example.com'),
+    ('Thomas Girard', 'thomas.girard@example.com'),
+    ('Nora Benhamou', 'nora.benhamou@example.com'),
+    ('Julien Chevalier', 'julien.chevalier@example.com'),
+    ('Amira Leroy', 'amira.leroy@example.com'),
+    ('Louis Morel', 'louis.morel@example.com'),
+    ('Zoé Simon', 'zoe.simon@example.com'),
+    ('Samir Mansouri', 'samir.mansouri@example.com'),
+    ('Elsa Blanc', 'elsa.blanc@example.com'),
+    ('Bilal Guerin', 'bilal.guerin@example.com'),
+    ('Anaïs Henry', 'anais.henry@example.com');

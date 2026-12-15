@@ -1,4 +1,26 @@
+# Spark images and MinIO settings shared by several data services (kafka/ folder).
+# MinIO stopped publishing free Docker images on 2025-10-23: Chainguard's build is the same software,
+# pinned by digest (tested 2026-12-13, MinIO RELEASE.2026-12-10T19-06-49Z). It also has bash and mc.
+x-minio-image: &minio-image cgr.dev/chainguard/minio@sha256:9e0fad30710a7b9d362aeb2f730cf6b431906dd1a67ed8f21b092af81f3f1513
+
+# S3A reads the standard AWS_* names (kafka/spark/spark-defaults.conf); executors inherit them from the worker.
+# Spark uses its own MinIO account (created by minio-init), limited to the lakehouse and checkpoints buckets.
+x-spark-env: &spark-env
+  AWS_ACCESS_KEY_ID: spark_lakehouse
+  AWS_SECRET_ACCESS_KEY: ${MINIO_SPARK_PASSWORD:?run node scripts/init-env.js first}
+  AWS_REGION: us-east-1
+  TZ: UTC
+
+# Tracing of the Node services: OpenTelemetry SDK -> Jaeger (OTLP over HTTP).
+# Only traces are sent this way; metrics stay on /metrics for Prometheus.
+x-otel-env: &otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+  OTEL_METRICS_EXPORTER: none
+  OTEL_LOGS_EXPORTER: none
+
 services:
+  # One PostgreSQL for the whole team: one schema + one login per service (db/init),
+  # including the analytics schema written by Spark (20_analytics_roles.sh, 21_analytics.sql).
   postgres:
     image: postgres:18-alpine
     container_name: postgres
@@ -26,17 +48,22 @@ services:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-root}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?run node scripts/init-env.js first}
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?run node scripts/init-env.js first}
+      LAKEHOUSE_READER_PASSWORD: ${LAKEHOUSE_READER_PASSWORD:?run node scripts/init-env.js first}
     # 27018 on the PC so it does not clash with a local MongoDB already on 27017
     ports:
       - "27018:27017"
     volumes:
       - mongodata:/data/db
       - ./db/mongo-init:/docker-entrypoint-initdb.d:ro
+    # mongosh is a whole Node.js process: every 5 s it kept about one CPU busy. Every 2 s while
+    # starting (start_interval), then every 30 s.
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
 
   gateway:
     image: nginx:1.27-alpine
@@ -65,6 +92,8 @@ services:
 
   # Node services: built from the repo root so the image can include its contract.
   # Their ports are also published for /docs and debugging; they still check the JWT themselves.
+  # Each one writes its Kafka events in an outbox (same transaction as its data) and a relay
+  # sends them to kafka:9092. No depends_on on kafka: if it is down the events wait in the outbox.
   orders-service:
     build:
       context: .
@@ -74,12 +103,15 @@ services:
     env_file:
       - ./services/orders-service/.env
     environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: orders-service
       DB_HOST: postgres
       DB_PORT: 5432
       AUTH_URL: http://auth-service:8080
       CATALOG_URL: ${CATALOG_URL:-http://catalog-service:3004}
       INVENTORY_URL: http://inventory-service:3002
       PAYMENTS_URL: http://payment-service:3003
+      KAFKA_BROKERS: kafka:9092
     ports:
       - "3001:3001"
     depends_on:
@@ -100,9 +132,12 @@ services:
     env_file:
       - ./services/inventory-service/.env
     environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: inventory-service
       PORT: 3002
       DB_HOST: postgres
       DB_PORT: 5432
+      KAFKA_BROKERS: kafka:9092
     ports:
       - "3002:3002"
     depends_on:
@@ -119,9 +154,12 @@ services:
     env_file:
       - ./services/payment-service/.env
     environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: payment-service
       PORT: 3003
       DB_HOST: postgres
       DB_PORT: 5432
+      KAFKA_BROKERS: kafka:9092
     ports:
       - "3003:3003"
     depends_on:
@@ -138,15 +176,40 @@ services:
     env_file:
       - ./services/catalog-service/.env
     environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: catalog-service
       PORT: 3004
       MONGO_URL: mongodb://catalog_svc:${CATALOG_DB_PASSWORD}@mongo:27017/market?authSource=market
       AUTH_URL: http://auth-service:8080
       INVENTORY_URL: http://inventory-service:3002
       ORDERS_URL: http://orders-service:3001
+      KAFKA_BROKERS: kafka:9092
     ports:
       - "3004:3004"
     depends_on:
       mongo:
+        condition: service_healthy
+    healthcheck: *node-health
+
+  # Read-only API of the streaming figures (schema analytics, login analytics_reader)
+  dashboard-api:
+    build:
+      context: .
+      dockerfile: services/dashboard-api/Dockerfile
+    container_name: dashboard-api
+    restart: unless-stopped
+    env_file:
+      - ./services/dashboard-api/.env
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: dashboard-api
+      PORT: 3005
+      DB_HOST: postgres
+      DB_PORT: 5432
+    ports:
+      - "3005:3005"
+    depends_on:
+      postgres:
         condition: service_healthy
     healthcheck: *node-health
 
@@ -157,6 +220,347 @@ services:
     ports:
       - "3000:80"
 
+  # ---------------------------------------------------------------- data platform (kafka/ folder)
+  # Inside Docker the broker is kafka:9092, from the PC localhost:29092.
+  kafka:
+    image: apache/kafka:3.8.1
+    container_name: kafka
+    restart: unless-stopped
+    environment:
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk   # fixed: the saved logs in kafka/backups belong to this cluster
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"   # topics come from kafka/create-topics.sh only
+      KAFKA_NUM_PARTITIONS: 3
+      # without it the image writes to /tmp/kafka-logs, lost when the container is recreated
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    stop_grace_period: 30s
+    ports:
+      - "29092:29092"
+    # the check starts a whole JVM: every 2 s while starting, then every 30 s (every 10 s it kept
+    # one to two CPUs busy)
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 90s
+      start_interval: 3s
+
+  kafka-init:
+    image: apache/kafka:3.8.1
+    container_name: kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/scripts/create-topics.sh"]
+    volumes:
+      - ./kafka/create-topics.sh:/scripts/create-topics.sh:ro
+    restart: "no"
+
+  kafka-ui:
+    image: kafbat/kafka-ui:v1.1.0
+    container_name: kafka-ui
+    depends_on:
+      - kafka
+    environment:
+      KAFKA_CLUSTERS_0_NAME: market
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    ports:
+      - "8085:8080"
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.8.0
+    container_name: kafka-exporter
+    restart: unless-stopped
+    command: ["--kafka.server=kafka:9092"]
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+
+  # S3 object storage of the lakehouse: 9000 = S3 API, 9001 = web console
+  minio:
+    image: *minio-image
+    container_name: minio
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?run node scripts/init-env.js first}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?run node scripts/init-env.js first}
+      MC_CONFIG_DIR: /tmp/.mc   # user 65532 of the image has no guaranteed home folder
+    volumes:
+      - minio-data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    stop_grace_period: 30s
+
+  minio-init:
+    image: *minio-image
+    container_name: minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/scripts/init.sh"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?run node scripts/init-env.js first}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?run node scripts/init-env.js first}
+      MC_CONFIG_DIR: /tmp/.mc
+      MINIO_SPARK_USER: spark_lakehouse
+      MINIO_SPARK_PASSWORD: ${MINIO_SPARK_PASSWORD:?run node scripts/init-env.js first}
+      MINIO_BACKUP_PASSWORD: ${MINIO_BACKUP_PASSWORD:?run node scripts/init-env.js first}
+    volumes:
+      - ./kafka/minio/init.sh:/scripts/init.sh:ro
+    restart: "no"
+
+  # Spark standalone cluster. The image is built once and reused by the worker and the driver.
+  spark-master:
+    build: ./kafka/spark
+    image: market/spark:3.5.3
+    container_name: spark-master
+    restart: unless-stopped
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master",
+              "--host", "spark-master", "--port", "7077", "--webui-port", "8080"]
+    environment:
+      <<: *spark-env
+    ports:
+      - "8082:8080"   # 8080 is often taken on the PC
+      - "7077:7077"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/spark-master/7077"]   # no curl in the image
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  spark-worker:
+    image: market/spark:3.5.3
+    container_name: spark-worker
+    restart: unless-stopped
+    depends_on:
+      spark-master:
+        condition: service_healthy
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker",
+              "spark://spark-master:7077", "--cores", "4", "--memory", "3g", "--webui-port", "8081"]
+    environment:
+      <<: *spark-env
+      SPARK_WORKER_DIR: /opt/spark/work-dir   # writable by uid 185 (executor files and logs)
+
+  # Spark Structured Streaming driver: Kafka -> analytics schema + lakehouse raw zone
+  spark-streaming:
+    image: market/spark:3.5.3
+    container_name: spark-streaming
+    restart: on-failure   # a failed query stops the driver, the restart resumes from the checkpoints
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      spark-master:
+        condition: service_healthy
+      spark-worker:
+        condition: service_started
+    working_dir: /opt/jobs/streaming
+    volumes:
+      - ./kafka/streaming:/opt/jobs/streaming:ro
+    command: ["/opt/spark/bin/spark-submit",
+              "--master", "spark://spark-master:7077",
+              "--conf", "spark.driver.host=spark-streaming",
+              "--conf", "spark.driver.bindAddress=0.0.0.0",
+              "--conf", "spark.executor.memory=2g",
+              "--py-files", "common.py,kpis.py,alerts.py,bronze_ingest.py,progress_listener.py",
+              "streaming_app.py"]
+    environment:
+      <<: *spark-env
+      KAFKA_BROKERS: kafka:9092
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:?run node scripts/init-env.js first}
+      PGUSER: analytics_writer
+      PGPASSWORD: ${ANALYTICS_WRITER_PASSWORD:?run node scripts/init-env.js first}
+      SPARK_CORES_MAX: "2"   # leaves 2 cores free on the worker
+      ABANDONED_CART_GAP: ${ABANDONED_CART_GAP:-2 minutes}
+      FILL_RATE_ALERT_THRESHOLD: ${FILL_RATE_ALERT_THRESHOLD:-0.9}
+      SCALPING_MAX_ORDERS: ${SCALPING_MAX_ORDERS:-4}
+      MAX_OFFSETS_PER_TRIGGER: ${MAX_OFFSETS_PER_TRIGGER:-5000}
+      KPI_TRIGGER: ${KPI_TRIGGER:-30 seconds}
+      ALERT_TRIGGER: ${ALERT_TRIGGER:-10 seconds}
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "4040:4040"   # driver UI, Structured Streaming tab
+
+  # Batch of the lakehouse (kafka/batch): raw -> staging -> curated -> consumption -> catalogue, Spark only.
+  # A small scheduler runs it every night (BATCH_TIME, Paris time) and the Delta maintenance on Sundays.
+  # By hand: docker compose exec spark-batch bash run.sh run   (see kafka/batch/batch_app.py)
+  spark-batch:
+    image: market/spark:3.5.3
+    container_name: spark-batch
+    restart: unless-stopped
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      spark-master:
+        condition: service_healthy
+    working_dir: /opt/jobs/batch
+    volumes:
+      - ./kafka/batch:/opt/jobs/batch:ro
+    command: ["python3", "scheduler.py"]
+    environment:
+      <<: *spark-env
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:?run node scripts/init-env.js first}
+      PGUSER: analytics_writer
+      PGPASSWORD: ${ANALYTICS_WRITER_PASSWORD:?run node scripts/init-env.js first}
+      LAKEHOUSE_READER_PASSWORD: ${LAKEHOUSE_READER_PASSWORD:?run node scripts/init-env.js first}
+      PSEUDONYMISATION_KEY: ${PSEUDONYMISATION_KEY:?run node scripts/init-env.js first}
+      SPARK_CORES_MAX: "2"          # the 2 other cores of the worker stay with the streaming
+      SPARK_EXECUTOR_MEMORY: 1g     # worker 3 GB = streaming 2 GB + batch 1 GB
+      BATCH_TIME: ${BATCH_TIME:-02:00}
+      MAX_REJECT_RATE: ${MAX_REJECT_RATE:-0.05}
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "4041:4041"   # driver UI while a batch runs
+
+  # PostgreSQL backups: every night pg_dump -> MinIO bucket backups, then a restore test in a
+  # throwaway database (ops/backup/backup.sh). By hand:
+  #   docker compose exec pg-backup /bin/sh /usr/local/bin/backup.sh backup
+  #   docker compose exec pg-backup /bin/sh /usr/local/bin/backup.sh restore-test
+  pg-backup:
+    build: ./ops/backup
+    container_name: pg-backup
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:?run node scripts/init-env.js first}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?run node scripts/init-env.js first}
+      PGDATABASE: ${POSTGRES_DB:?run node scripts/init-env.js first}
+      S3_ACCESS_KEY: backup_writer
+      S3_SECRET_KEY: ${MINIO_BACKUP_PASSWORD:?run node scripts/init-env.js first}
+      BACKUP_HOUR: "1"   # UTC, before the batch (02:00 Paris)
+
+  # Demo page (http://localhost:8090): fake shop visitors. Their clicks go to the clickstream topic,
+  # their orders go through the real gateway with the admin account. Local demo tool only.
+  simulator:
+    build: ./kafka/simulator
+    container_name: simulator
+    restart: unless-stopped
+    environment:
+      GATEWAY_URL: http://gateway:8000
+      KAFKA_BROKERS: kafka:9092
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?run node scripts/init-env.js first}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?run node scripts/init-env.js first}
+    ports:
+      - "8090:8090"
+    depends_on:
+      gateway:
+        condition: service_started
+      kafka-init:
+        condition: service_completed_successfully
+
+  # ---------------------------------------------------------------- observability
+  # Prometheus (http://localhost:9090): scrapes the services, Kafka, Spark, and evaluates
+  # the alert rules of observability/prometheus/alerts.yml. 7 days of history.
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  # Grafana (http://localhost:3006, user admin, password GRAFANA_ADMIN_PASSWORD in .env).
+  # Data sources and dashboards come from observability/grafana (provisioning), nothing to click.
+  # The PostgreSQL source uses analytics_reader: Grafana can only read the analytics schema.
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run node scripts/init-env.js first}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/market-platform.json
+      ANALYTICS_DB: ${POSTGRES_DB:?run node scripts/init-env.js first}
+      ANALYTICS_READER_PASSWORD: ${ANALYTICS_READER_PASSWORD:?run node scripts/init-env.js first}
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3006:3000"
+    depends_on:
+      - prometheus
+
+  # Jaeger v2 (http://localhost:16686): receives the OpenTelemetry traces of the Node services
+  # on 4318 (OTLP/HTTP). Traces are kept in memory: they are lost at restart, enough for debugging.
+  jaeger:
+    image: jaegertracing/jaeger:2.1.0
+    container_name: jaeger
+    restart: unless-stopped
+    expose:
+      - "4318"
+    ports:
+      - "16686:16686"
+
+  # Translates the gateway's stub_status (port 8081, internal) into Prometheus metrics
+  gateway-exporter:
+    image: nginx/nginx-prometheus-exporter:1.4.0
+    container_name: gateway-exporter
+    restart: unless-stopped
+    command: ["--nginx.scrape-uri=http://gateway:8081/stub_status"]
+    depends_on:
+      - gateway
+
 volumes:
   pgdata:
   mongodata:
+  # explicit name: the restore procedure of kafka/docs and the saved reference data use this volume
+  kafka-data:
+    name: kafka_kafka-data
+  minio-data:
+  prometheus-data:
+  grafana-data:

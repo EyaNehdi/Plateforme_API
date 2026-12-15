@@ -21,6 +21,12 @@ module.exports = {
   serviceClientId: process.env.SERVICE_CLIENT_ID || 'catalog-service',
   serviceApiKey: process.env.SERVICE_API_KEY,
 
+  // Kafka: the outbox relay sends the events of the outbox collection every relayMs
+  kafka: {
+    brokers: (process.env.KAFKA_BROKERS ?? 'localhost:29092').split(',').filter(Boolean),
+    relayMs: Number(process.env.OUTBOX_RELAY_MS || 1000),
+  },
+
   urls: {
     auth: process.env.AUTH_URL || 'http://localhost:8080',
     inventory: process.env.INVENTORY_URL || 'http://localhost:3002',

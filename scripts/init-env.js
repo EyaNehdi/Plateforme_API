@@ -70,6 +70,19 @@ const db = {
   ADMIN_EMAIL: rootEnv.ADMIN_EMAIL || 'admin@market.local',
   ADMIN_PASSWORD: rootEnv.ADMIN_PASSWORD || random(8),
   DEMO_PASSWORD: rootEnv.DEMO_PASSWORD || random(8),
+  ANALYTICS_WRITER_PASSWORD: rootEnv.ANALYTICS_WRITER_PASSWORD || random(12),
+  ANALYTICS_READER_PASSWORD: rootEnv.ANALYTICS_READER_PASSWORD || random(12),
+  MINIO_ROOT_USER: rootEnv.MINIO_ROOT_USER || 'minio_admin',
+  MINIO_ROOT_PASSWORD: rootEnv.MINIO_ROOT_PASSWORD || random(12),
+  GRAFANA_ADMIN_PASSWORD: rootEnv.GRAFANA_ADMIN_PASSWORD || random(12),
+  // batch lakehouse: read-only login on the service databases (PostgreSQL and MongoDB)
+  LAKEHOUSE_READER_PASSWORD: rootEnv.LAKEHOUSE_READER_PASSWORD || random(12),
+  // Spark's own MinIO account, limited to the lakehouse and checkpoints buckets
+  MINIO_SPARK_PASSWORD: rootEnv.MINIO_SPARK_PASSWORD || random(12),
+  // MinIO account of the PostgreSQL backups (ops/backup), backups bucket only
+  MINIO_BACKUP_PASSWORD: rootEnv.MINIO_BACKUP_PASSWORD || random(12),
+  // HMAC key that turns an email into a customer code in the staging zone. Changing it changes every code.
+  PSEUDONYMISATION_KEY: rootEnv.PSEUDONYMISATION_KEY || random(32),
 };
 const jwtSecret = authEnv.JWT_SECRET || crypto.randomBytes(32).toString('base64');
 const ordersKey = keyOf('orders-service') || random();
@@ -104,6 +117,11 @@ writeEnv('services/inventory-service/.env', {
 writeEnv('services/payment-service/.env', {
   DB_USER: 'payments_svc',
   DB_PASSWORD: db.PAYMENTS_DB_PASSWORD,
+  JWT_SECRET: jwtSecret,
+});
+writeEnv('services/dashboard-api/.env', {
+  DB_USER: 'analytics_reader',
+  DB_PASSWORD: db.ANALYTICS_READER_PASSWORD,
   JWT_SECRET: jwtSecret,
 });
 writeEnv('services/catalog-service/.env', {

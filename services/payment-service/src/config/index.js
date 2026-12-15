@@ -26,4 +26,9 @@ module.exports = {
   limitCents: Number(process.env.PAYMENT_LIMIT_CENTS || 20000),
   // fake bank latency, to show timeouts and the circuit breaker in orders-service
   delayMs: Number(process.env.PAYMENT_DELAY_MS || 0),
+  // Kafka: the outbox relay sends the events of the outbox table every relayMs
+  kafka: {
+    brokers: (process.env.KAFKA_BROKERS ?? 'localhost:29092').split(',').filter(Boolean),
+    relayMs: Number(process.env.OUTBOX_RELAY_MS || 1000),
+  },
 };

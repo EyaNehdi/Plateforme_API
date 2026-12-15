@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "inventory.events.schema.json",
+  "title": "Payload du topic inventory.events",
+  "x-topic": "inventory.events",
+  "x-event-types": [
+    "seats_reserved",
+    "seats_sold",
+    "seats_released",
+    "merch_reserved",
+    "merch_sold",
+    "merch_released",
+    "merch_restocked"
+  ],
+  "type": "object",
+  "required": [
+    "kind",
+    "product_id",
+    "quantity"
+  ],
+  "properties": {
+    "kind": {
+      "enum": [
+        "concert",
+        "merch"
+      ]
+    },
+    "product_id": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "category_code": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "venue_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sku": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "warehouse_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "quantity": {
+      "type": "integer"
+    },
+    "order_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "capacity": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "sold": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "reserved": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "fill_rate": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "sku_available": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "low_stock_threshold": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "warehouse_units": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "warehouse_capacity": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "concert"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "category_code",
+          "venue_id",
+          "capacity",
+          "sold",
+          "reserved",
+          "fill_rate"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "merch"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "sku",
+          "warehouse_id",
+          "sku_available"
+        ]
+      }
+    }
+  ]
+}

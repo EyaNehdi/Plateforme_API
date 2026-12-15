@@ -1,0 +1,6 @@
+{
+  "fetched_at": "2026-12-15T12:49:56Z",
+  "licence": "Licence Ouverte / Etalab 2.0",
+  "public_holidays.json": "https://calendrier.api.gouv.fr/jours-feries/metropole.json",
+  "school_holidays.csv": "https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-calendrier-scolaire/exports/csv?select=description%2Cpopulation%2Cstart_date%2Cend_date%2Clocation%2Czones%2Cannee_scolaire&where=annee_scolaire+in+%28%222025-2026%22%2C%222026-2027%22%29+and+location+in+%28%22Paris%22%2C%22Lyon%22%2C%22Lille%22%29&order_by=start_date%2Clocation%2Cpopulation&delimiter=%3B"
+}

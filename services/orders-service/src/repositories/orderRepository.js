@@ -1,7 +1,7 @@
 const { pool } = require('../config/db');
 
 const SUMMARY_SELECT = `
-  SELECT o.id, o.customer_id, c.name AS customer_name, o.total_cents, o.status, o.created_at
+  SELECT o.id, o.customer_id, c.name AS customer_name, c.email AS customer_email, o.total_cents, o.status, o.created_at
   FROM orders.orders o
   JOIN orders.customers c ON c.id = o.customer_id`;
 
@@ -22,7 +22,7 @@ async function findById(id, db = pool) {
   const { rows } = await db.query(`${SUMMARY_SELECT} WHERE o.id = $1`, [id]);
   if (!rows[0]) return null;
   const items = await db.query(
-    `SELECT product_id, quantity, unit_price_cents FROM orders.order_items
+    `SELECT product_id, quantity, unit_price_cents, item_type FROM orders.order_items
      WHERE order_id = $1 ORDER BY id`,
     [id],
   );
@@ -49,11 +49,11 @@ async function insertOrder({ customerId, totalCents, idempotencyKey }, db) {
   return rows[0].id;
 }
 
-async function insertItem(orderId, { productId, quantity, unitPriceCents }, db) {
+async function insertItem(orderId, { productId, quantity, unitPriceCents, itemType }, db) {
   await db.query(
-    `INSERT INTO orders.order_items (order_id, product_id, quantity, unit_price_cents)
-     VALUES ($1, $2, $3, $4)`,
-    [orderId, productId, quantity, unitPriceCents],
+    `INSERT INTO orders.order_items (order_id, product_id, quantity, unit_price_cents, item_type)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [orderId, productId, quantity, unitPriceCents, itemType],
   );
 }
 

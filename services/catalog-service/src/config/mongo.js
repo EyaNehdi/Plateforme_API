@@ -24,6 +24,8 @@ async function ensureIndexes() {
     { name: 'text', description: 'text' },
     { name: 'search_name_description', weights: { name: 3, description: 1 }, default_language: 'french' },
   );
+  // events still to send to Kafka, oldest first (src/events/relay.js)
+  await db.collection('outbox').createIndex({ published_at: 1, _id: 1 }, { name: 'pending' });
 }
 
 const getDb = () => db;

@@ -71,6 +71,25 @@ async function addQuantity(productId, delta, db) {
   );
 }
 
+// State of the stock lines after a movement, for the Kafka events (inventory.events)
+async function snapshots(productIds, db = pool) {
+  const { rows } = await db.query(
+    `SELECT s.product_id, s.warehouse_id, s.quantity,
+            COALESCE(SUM(r.quantity) FILTER (WHERE r.status = 'reserved'), 0)::int  AS reserved,
+            COALESCE(SUM(r.quantity) FILTER (WHERE r.status = 'confirmed'), 0)::int AS sold,
+            w.capacity_units AS warehouse_capacity,
+            (SELECT COALESCE(SUM(x.quantity), 0)::int FROM inventory.stock x
+             WHERE x.warehouse_id = s.warehouse_id) AS warehouse_units
+     FROM inventory.stock s
+     LEFT JOIN inventory.reservations r ON r.product_id = s.product_id
+     LEFT JOIN inventory.warehouses w ON w.id = s.warehouse_id
+     WHERE s.product_id = ANY($1::int[])
+     GROUP BY s.product_id, w.capacity_units`,
+    [productIds],
+  );
+  return rows;
+}
+
 async function hasReservations(productId, db = pool) {
   const { rowCount } = await db.query('SELECT 1 FROM inventory.reservations WHERE product_id = $1 LIMIT 1', [productId]);
   return rowCount > 0;
@@ -89,6 +108,7 @@ module.exports = {
   warehouseExists,
   lockProducts,
   addQuantity,
+  snapshots,
   hasReservations,
   remove,
 };

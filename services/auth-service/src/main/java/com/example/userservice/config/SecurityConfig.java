@@ -31,6 +31,8 @@ public class SecurityConfig {
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a
                 .requestMatchers("/v1/auth/login", "/v1/auth/refresh", "/v1/auth/service-token").permitAll()
+                // internal only: the gateway has no route to /actuator, Prometheus reads it on the Docker network
+                .requestMatchers("/actuator/health", "/actuator/prometheus").permitAll()
                 .requestMatchers("/v1/admin/**").hasRole("admin")
                 .anyRequest().authenticated())
             .exceptionHandling(e -> e

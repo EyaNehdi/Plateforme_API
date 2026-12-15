@@ -15,3 +15,17 @@ CREATE TABLE payments.payments (
 
 CREATE INDEX idx_payments_status     ON payments.payments (status);
 CREATE INDEX idx_payments_created_at ON payments.payments (created_at DESC);
+
+-- Transactional outbox: the events for Kafka are written in the SAME transaction as the data,
+-- then sent by the relay of payment-service (src/events/relay.js). Data and event are saved together or not at all.
+CREATE TABLE payments.outbox (
+    id           bigserial PRIMARY KEY,
+    event_id     uuid        NOT NULL UNIQUE,   -- same event_id if the relay sends it twice: Spark drops the copy
+    topic        text        NOT NULL,
+    event_key    text        NOT NULL,          -- Kafka partition key
+    event        jsonb       NOT NULL,          -- envelope of kafka/contracts/events
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    published_at timestamptz                    -- NULL = still to send
+);
+
+CREATE INDEX idx_payments_outbox_pending ON payments.outbox (id) WHERE published_at IS NULL;

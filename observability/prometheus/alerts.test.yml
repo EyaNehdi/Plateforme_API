@@ -1,0 +1,98 @@
+# promtool test rules observability/prometheus/alerts.test.yml (run by the CI)
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 10s
+
+tests:
+  # payment-service stops answering: no alert during the first 30 s, then ServiceDown
+  - interval: 10s
+    input_series:
+      - series: 'up{job="node-services",instance="payment-service:3003"}'
+        values: '1 1 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: ServiceDown
+        exp_alerts: []
+      - eval_time: 60s
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: node-services
+              instance: payment-service:3003
+            exp_annotations:
+              summary: "node-services (payment-service:3003) ne répond plus"
+              description: "Prometheus n'arrive plus à lire les métriques depuis 30 secondes."
+
+  # 10 % of 5xx on orders-service for several minutes
+  - interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{service="orders-service",status="201"}'
+        values: '0+90x10'
+      - series: 'http_server_request_duration_seconds_count{service="orders-service",status="503"}'
+        values: '0+10x10'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: orders-service
+            exp_annotations:
+              summary: "orders-service : 10% de réponses 5xx"
+              description: "Plus de 5 % d'erreurs serveur sur les 5 dernières minutes."
+
+  # Spark stays 4200 messages behind for more than 2 minutes
+  - interval: 30s
+    input_series:
+      - series: 'market_stream_kafka_lag{service="dashboard-api",query="bronze_events"}'
+        values: '4200x10'
+      - series: 'market_stream_kafka_lag{service="dashboard-api",query="kpi_minute"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: StreamingLagHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              query: bronze_events
+            exp_annotations:
+              summary: "Spark bronze_events a 4200 messages de retard"
+              description: "Retard Kafka relevé au dernier micro-batch (analytics.stream_progress)."
+
+  # the last batch run stopped (quality gate), then the next one succeeds
+  - interval: 1m
+    input_series:
+      - series: 'market_batch_last_run_failed{service="dashboard-api"}'
+        values: '0 1 1 1 0 0'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: BatchFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "La dernière exécution du batch lakehouse a échoué"
+              description: "Voir analytics.batch_runs (étape en échec) et analytics.quality_report si la barrière qualité a bloqué."
+      - eval_time: 5m
+        alertname: BatchFailed
+        exp_alerts: []
+
+  # last complete run at t=0, nothing since: alert after 26 h (+5 min)
+  - interval: 1m
+    input_series:
+      - series: 'market_batch_last_success_timestamp_seconds{service="dashboard-api"}'
+        values: '0x1700'
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: BatchStale
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: BatchStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Pas d'exécution complète du batch depuis 1d 3h 0m 0s"
+              description: "Le batch tourne chaque nuit : les agrégats de la zone consumption ne sont plus à jour."

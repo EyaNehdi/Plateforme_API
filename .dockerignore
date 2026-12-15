@@ -6,3 +6,4 @@ frontend
 db
 gateway
 services/auth-service
+kafka

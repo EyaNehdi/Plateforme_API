@@ -5,6 +5,20 @@ const { withTransaction } = require('../config/db');
 const { ApiError, notFound, conflict } = require('../exceptions/ApiError');
 const { toStock, toReservation, toWarehouse } = require('../dto/mappers');
 const logger = require('../config/logger');
+const outbox = require('../events/outbox');
+const { stockEvent, TOPIC } = require('../events/inventoryEvents');
+
+// Writes one Kafka event per movement in the outbox, inside the transaction of the movement
+async function addStockEvents(db, action, lines, orderId) {
+  if (lines.length === 0) return;
+  const snaps = new Map((await stockRepo.snapshots(lines.map((l) => l.productId), db)).map((s) => [s.product_id, s]));
+  for (const line of lines) {
+    const event = stockEvent(action, line, snaps.get(line.productId), orderId);
+    if (event) await outbox.addEvent(db, TOPIC, event);
+  }
+}
+
+const toLines = (rows) => rows.map((r) => ({ productId: r.product_id, quantity: r.quantity }));
 
 async function listStock(filters) {
   return (await stockRepo.list(filters)).map(toStock);
@@ -35,7 +49,14 @@ async function createStock(input) {
 
 async function updateStock(productId, input) {
   await checkWarehouse(input.warehouseId);
-  if (!(await stockRepo.update(productId, input))) throw notFound(`No stock for product ${productId}`);
+  await withTransaction(async (db) => {
+    const [before] = await stockRepo.lockProducts([productId], db);
+    if (!before) throw notFound(`No stock for product ${productId}`);
+    await stockRepo.update(productId, input, db);
+    // more units in stock = a restock (merch_restocked); a decrease is a correction, not an event
+    const added = input.quantity - before.quantity;
+    if (added > 0) await addStockEvents(db, 'restocked', [{ productId, quantity: added }], null);
+  });
   return getStock(productId);
 }
 
@@ -85,6 +106,7 @@ async function reserve(orderId, items) {
       await stockRepo.addQuantity(item.productId, -item.quantity, db);
       await reservationRepo.insert(orderId, item, db);
     }
+    await addStockEvents(db, 'reserved', wanted, orderId);
     logger.info(`order ${orderId} reserved ${JSON.stringify(wanted)}`);
     return { created: true, reservation: { orderId, status: 'reserved', items: wanted } };
   });
@@ -102,6 +124,7 @@ async function release(orderId) {
     if (all.some((r) => r.status === 'confirmed')) {
       throw conflict('already_confirmed', `Order ${orderId} is paid, its stock cannot be released`);
     }
+    await addStockEvents(db, 'released', toLines(released), orderId);
     if (released.length) logger.info(`order ${orderId} released ${released.length} line(s)`);
     return toReservation(orderId, all);
   });
@@ -110,12 +133,13 @@ async function release(orderId) {
 async function confirm(orderId) {
   return withTransaction(async (db) => {
     await reservationRepo.lockOrder(orderId, db);
-    await reservationRepo.setStatus(orderId, 'reserved', 'confirmed', db);
+    const confirmed = await reservationRepo.setStatus(orderId, 'reserved', 'confirmed', db);
     const all = await reservationRepo.findByOrder(orderId, db);
     if (all.length === 0) throw notFound(`No reservation for order ${orderId}`);
     if (all.some((r) => r.status === 'released')) {
       throw conflict('already_released', `The reservation of order ${orderId} was released`);
     }
+    await addStockEvents(db, 'sold', toLines(confirmed), orderId);
     return toReservation(orderId, all);
   });
 }

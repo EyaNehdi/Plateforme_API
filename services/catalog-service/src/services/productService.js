@@ -6,6 +6,8 @@ const { DependencyError } = require('../exceptions/ApiError');
 const errors = require('../exceptions/errors');
 const { toProduct, toDocument } = require('../dto/mappers');
 const logger = require('../config/logger');
+const outbox = require('../events/outbox');
+const { productEvent, TOPIC } = require('../events/catalogEvents');
 
 const MAX_LIMIT = 100;
 
@@ -62,6 +64,7 @@ async function create(input) {
     logger.warn(`product ${productId} rolled back, stock not created (${err.message})`);
     throw fromDependency(err);
   }
+  await outbox.addEvent(TOPIC, productEvent('product_created', doc));
   logger.info(`product ${productId} created (${doc.name})`);
   return toProduct(doc);
 }
@@ -72,6 +75,7 @@ async function update(productId, input) {
   if (Object.keys(fields).length === 0) throw errors.badInput('Nothing to update');
   const doc = await productRepo.update(productId, { ...fields, indexed_at: new Date() });
   if (!doc) throw errors.notFound(`Product ${productId} not found`);
+  await outbox.addEvent(TOPIC, productEvent('product_updated', doc, Object.keys(fields)));
   logger.info(`product ${productId} updated (${Object.keys(fields).join(', ')})`);
   return toProduct(doc);
 }
@@ -79,6 +83,7 @@ async function update(productId, input) {
 async function archive(productId) {
   const doc = await productRepo.update(productId, { status: 'inactive', indexed_at: new Date() });
   if (!doc) throw errors.notFound(`Product ${productId} not found`);
+  await outbox.addEvent(TOPIC, productEvent('product_archived', doc));
   logger.info(`product ${productId} archived`);
   return toProduct(doc);
 }

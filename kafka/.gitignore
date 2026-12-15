@@ -1,0 +1,28 @@
+# Secrets : jamais dans le dépôt (seul le modèle .env.example est versionné)
+.env
+.env.*
+!.env.example
+
+# Sauvegardes locales (données Kafka, dumps)
+backups/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Artefacts locaux de Spark (si PySpark est lancé hors conteneur)
+metastore_db/
+spark-warehouse/
+derby.log
+checkpoint*/
+
+# Éditeurs / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Réglages locaux de Claude Code
+.claude/

@@ -7,20 +7,35 @@ jest.mock('../src/config/db', () => ({
 jest.mock('../src/repositories/stockRepository');
 jest.mock('../src/repositories/reservationRepository');
 jest.mock('../src/repositories/warehouseRepository');
+jest.mock('../src/events/outbox');
 
 const stockRepo = require('../src/repositories/stockRepository');
 const reservationRepo = require('../src/repositories/reservationRepository');
 const warehouseRepo = require('../src/repositories/warehouseRepository');
 const { pool, withTransaction } = require('../src/config/db');
+const outbox = require('../src/events/outbox');
 const { createApp } = require('../src/app');
 const { bearer } = require('./token');
 
 const app = createApp();
 const service = bearer(['service_account']);
 
+// state after a movement: product 1 is a concert seat category (no warehouse), the others merch
+const snapshot = (id) => ({
+  product_id: id,
+  warehouse_id: id === 1 ? null : 1,
+  quantity: 10,
+  reserved: 2,
+  sold: 3,
+  warehouse_capacity: id === 1 ? null : 100,
+  warehouse_units: id === 1 ? null : 40,
+});
+const eventTypes = () => outbox.addEvent.mock.calls.map(([, topic, event]) => `${topic}/${event.event_type}`);
+
 beforeEach(() => {
   jest.resetAllMocks();
   withTransaction.mockImplementation((work) => work({}));
+  stockRepo.snapshots.mockImplementation(async (ids) => ids.map(snapshot));
 });
 
 describe('security', () => {
@@ -83,6 +98,41 @@ describe('contract validation', () => {
   });
 });
 
+describe('update stock', () => {
+  const put = (id, quantity) =>
+    request(app).put(`/v1/inventory/${id}`).set('Authorization', bearer(['logistics'])).send({ quantity });
+
+  test('more units = merch_restocked with the added quantity', async () => {
+    stockRepo.lockProducts.mockResolvedValue([{ product_id: 5, quantity: 10 }]);
+    stockRepo.findByProduct.mockResolvedValue({ product_id: 5, warehouse_id: 1, quantity: 25, reserved: 0 });
+    const res = await put(5, 25);
+
+    expect(res.status).toBe(200);
+    expect(eventTypes()).toEqual(['inventory.events/merch_restocked']);
+    expect(outbox.addEvent.mock.calls[0][2].payload.quantity).toBe(15);
+  });
+
+  test('fewer units is a correction: no event', async () => {
+    stockRepo.lockProducts.mockResolvedValue([{ product_id: 5, quantity: 10 }]);
+    stockRepo.findByProduct.mockResolvedValue({ product_id: 5, warehouse_id: 1, quantity: 4, reserved: 0 });
+    expect((await put(5, 4)).status).toBe(200);
+    expect(outbox.addEvent).not.toHaveBeenCalled();
+  });
+
+  test('more concert seats: no event (the contract has no seats_restocked)', async () => {
+    stockRepo.lockProducts.mockResolvedValue([{ product_id: 1, quantity: 10 }]);
+    stockRepo.findByProduct.mockResolvedValue({ product_id: 1, warehouse_id: null, quantity: 50, reserved: 0 });
+    expect((await put(1, 50)).status).toBe(200);
+    expect(outbox.addEvent).not.toHaveBeenCalled();
+  });
+
+  test('unknown product -> 404', async () => {
+    stockRepo.lockProducts.mockResolvedValue([]);
+    expect((await put(99, 4)).status).toBe(404);
+    expect(stockRepo.update).not.toHaveBeenCalled();
+  });
+});
+
 describe('reserve', () => {
   test('reserves every item and returns 201', async () => {
     reservationRepo.findByOrder.mockResolvedValue([]);
@@ -99,6 +149,8 @@ describe('reserve', () => {
     expect(res.body).toEqual({ orderId: 7, status: 'reserved', items: [{ productId: 5, quantity: 3 }, { productId: 6, quantity: 3 }] });
     expect(stockRepo.addQuantity).toHaveBeenCalledWith(5, -3, expect.anything());
     expect(reservationRepo.insert).toHaveBeenCalledTimes(2);
+    // one Kafka event per reserved line, in the same transaction
+    expect(eventTypes()).toEqual(['inventory.events/merch_reserved', 'inventory.events/merch_reserved']);
   });
 
   test('not enough stock -> 409 and nothing is reserved', async () => {
@@ -115,6 +167,7 @@ describe('reserve', () => {
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ error: 'insufficient_stock', productId: 1, available: 2 });
     expect(stockRepo.addQuantity).not.toHaveBeenCalled();
+    expect(outbox.addEvent).not.toHaveBeenCalled();
   });
 
   test('same order twice -> 200 with the first reservation', async () => {
@@ -139,6 +192,7 @@ describe('release', () => {
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('released');
     expect(stockRepo.addQuantity).toHaveBeenCalledWith(5, 2, expect.anything());
+    expect(eventTypes()).toEqual(['inventory.events/merch_released']);
   });
 
   test('releasing an unknown order is a no-op', async () => {

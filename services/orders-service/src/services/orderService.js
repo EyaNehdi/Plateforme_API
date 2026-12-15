@@ -6,6 +6,8 @@ const { HttpError } = require('../clients/http');
 const { withTransaction } = require('../config/db');
 const { ApiError, DependencyError, notFound, conflict } = require('../exceptions/ApiError');
 const { toSummary, toOrder } = require('../dto/mappers');
+const outbox = require('../events/outbox');
+const { orderEvent, TOPIC } = require('../events/orderEvents');
 const logger = require('../config/logger');
 
 async function getOrder(id) {
@@ -55,7 +57,9 @@ async function priceItems(items) {
     if (product.status !== 'active') {
       throw new ApiError(422, 'product_inactive', `Product ${item.productId} is archived and cannot be ordered`);
     }
-    return { ...item, unitPriceCents: product.priceCents };
+    // the catalog sells concert seats in the category Billetterie, everything else is merch
+    const itemType = product.category === 'Billetterie' ? 'TICKET' : 'MERCH';
+    return { ...item, unitPriceCents: product.priceCents, itemType };
   });
 }
 
@@ -65,7 +69,18 @@ async function saveOrder(customerId, lines, idempotencyKey) {
   return withTransaction(async (db) => {
     const id = await orderRepo.insertOrder({ customerId, totalCents, idempotencyKey }, db);
     for (const line of lines) await orderRepo.insertItem(id, line, db);
+    await outbox.addEvent(db, TOPIC, orderEvent('order_created', await orderRepo.findById(id, db)));
     return { id, totalCents };
+  });
+}
+
+// Status change and its Kafka event in one transaction. Returns false if the order
+// was not in the expected status (nothing changed, no event).
+async function moveStatus(orderId, from, to, eventType, extra) {
+  return withTransaction(async (db) => {
+    const moved = await orderRepo.updateStatus(orderId, from, to, db);
+    if (moved) await outbox.addEvent(db, TOPIC, orderEvent(eventType, await orderRepo.findById(orderId, db), extra));
+    return moved;
   });
 }
 
@@ -108,7 +123,7 @@ async function createOrder({ customerId, items, idempotencyKey }) {
     await inventory.reserve(orderId, lines.map(({ productId, quantity }) => ({ productId, quantity })));
   } catch (err) {
     if (err instanceof HttpError && err.status === 409) {
-      await orderRepo.updateStatus(orderId, 'pending', 'cancelled');
+      await moveStatus(orderId, 'pending', 'cancelled', 'order_out_of_stock', { failure_reason: 'insufficient_stock' });
       throw conflict('insufficient_stock', err.body?.message || 'Not enough stock', {
         orderId,
         productId: err.body?.productId,
@@ -116,11 +131,13 @@ async function createOrder({ customerId, items, idempotencyKey }) {
       });
     }
     if (err instanceof HttpError && err.status === 404) {
-      await orderRepo.updateStatus(orderId, 'pending', 'cancelled');
+      await moveStatus(orderId, 'pending', 'cancelled', 'order_cancelled', { failure_reason: 'product_not_in_stock' });
       throw new ApiError(422, 'product_not_in_stock', err.body?.message || 'Product has no stock line', { orderId });
     }
     // inventory down: maybe it reserved before failing, so give it back
-    if (await releaseStock(orderId)) await orderRepo.updateStatus(orderId, 'pending', 'cancelled');
+    if (await releaseStock(orderId)) {
+      await moveStatus(orderId, 'pending', 'cancelled', 'order_cancelled', { failure_reason: 'inventory_unavailable' });
+    }
     throw err;
   }
 
@@ -131,7 +148,9 @@ async function createOrder({ customerId, items, idempotencyKey }) {
   } catch (err) {
     if (err instanceof HttpError) {
       // payment-service answered but refused the request itself: nothing was charged
-      if (await releaseStock(orderId)) await orderRepo.updateStatus(orderId, 'pending', 'cancelled');
+      if (await releaseStock(orderId)) {
+        await moveStatus(orderId, 'pending', 'cancelled', 'order_cancelled', { failure_reason: 'payment_request_rejected' });
+      }
       throw new DependencyError('payment-service', err.message);
     }
     // no answer: the payment may have gone through. The order stays pending with its stock,
@@ -144,14 +163,16 @@ async function createOrder({ customerId, items, idempotencyKey }) {
   // 3a. refused: compensation, the stock comes back
   if (payment.status !== 'accepted') {
     logger.warn(`order ${orderId} payment refused (${payment.reason}), releasing the stock`);
-    if (await releaseStock(orderId)) await orderRepo.updateStatus(orderId, 'pending', 'payment_failed');
+    if (await releaseStock(orderId)) {
+      await moveStatus(orderId, 'pending', 'payment_failed', 'order_payment_failed', { failure_reason: payment.reason });
+    }
     return { created: true, order: await getOrder(orderId) };
   }
 
   // 3b. accepted: the reservation becomes final (if this fails, the order is paid anyway
   // and the reservation is confirmed by the recovery job... or stays reserved, which is harmless)
   await inventory.confirm(orderId).catch((err) => logger.warn(`order ${orderId}: confirm failed (${err.message})`));
-  await orderRepo.updateStatus(orderId, 'pending', 'paid');
+  await moveStatus(orderId, 'pending', 'paid', 'order_paid');
   logger.info(`order ${orderId} paid`);
   return { created: true, order: await getOrder(orderId) };
 }
@@ -166,4 +187,4 @@ async function updateStatus(id, status) {
   return getOrder(id);
 }
 
-module.exports = { createOrder, getOrder, listOrders, dayStats, listCustomers, updateStatus, mergeItems };
+module.exports = { createOrder, getOrder, listOrders, dayStats, listCustomers, updateStatus, mergeItems, moveStatus };

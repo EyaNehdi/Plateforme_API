@@ -1,4 +1,5 @@
 const orderRepo = require('../repositories/orderRepository');
+const { moveStatus } = require('../services/orderService');
 const inventory = require('../clients/inventoryClient');
 const payments = require('../clients/paymentsClient');
 const config = require('../config');
@@ -18,12 +19,16 @@ async function recoverStuckOrders() {
       const payment = await payments.findByOrder(order.id);
       if (payment?.status === 'accepted') {
         await inventory.confirm(order.id).catch(() => {});
-        await orderRepo.updateStatus(order.id, 'pending', 'paid');
+        await moveStatus(order.id, 'pending', 'paid', 'order_paid');
         logger.info(`recovery: order ${order.id} was paid, now paid`);
       } else {
         await inventory.release(order.id);
         const status = payment ? 'payment_failed' : 'cancelled';
-        await orderRepo.updateStatus(order.id, 'pending', status);
+        if (payment) {
+          await moveStatus(order.id, 'pending', status, 'order_payment_failed', { failure_reason: payment.reason });
+        } else {
+          await moveStatus(order.id, 'pending', status, 'order_cancelled', { failure_reason: 'saga_timeout' });
+        }
         logger.info(`recovery: order ${order.id} stock released, now ${status}`);
       }
     } catch (err) {
