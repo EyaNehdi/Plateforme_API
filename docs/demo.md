@@ -30,6 +30,9 @@ Before starting: open the front in one window, a terminal in another.
    prices come from the catalog, not from the form.
 2. New order above 200 € (e.g. Carré Or × 3) → **Paiement en échec**, "le stock a été rendu".
    Catalogue shows the stock back to where it was.
+   Bonus: open Mailpit http://localhost:8025. The confirmation email of the paid order is there
+   (lines, product names, total), sent by `notification-service` from the `order_paid` Kafka
+   event. The failed order got no email.
 3. Circuit breaker:
    ```bash
    docker compose stop inventory-service

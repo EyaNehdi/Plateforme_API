@@ -213,6 +213,38 @@ services:
         condition: service_healthy
     healthcheck: *node-health
 
+  # Bonus: confirmation email when an order is paid. Reads orders.events, asks orders-service and
+  # catalog-service for the details, sends the email to Mailpit (a local test inbox: nothing leaves the PC).
+  notification-service:
+    build:
+      context: .
+      dockerfile: services/notification-service/Dockerfile
+    container_name: notification-service
+    restart: unless-stopped
+    env_file:
+      - ./services/notification-service/.env
+    environment:
+      PORT: 3007
+      KAFKA_BROKERS: kafka:9092
+      AUTH_URL: http://auth-service:8080
+      ORDERS_URL: http://orders-service:3001
+      CATALOG_URL: http://catalog-service:3004
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+    ports:
+      - "3007:3007"
+    depends_on:
+      - mailpit
+    healthcheck: *node-health
+
+  # Test inbox: catches every email sent by notification-service, web UI on http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.29
+    container_name: mailpit
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+
   frontend:
     build: ./frontend
     container_name: frontend

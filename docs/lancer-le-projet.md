@@ -22,8 +22,8 @@
 
 Un PC avec 8 Go de RAM au total est trop juste pour tout lancer : voir le §6.
 
-**Ports utilisés sur le PC** : 3000 à 3006, 4040, 4041, 5433, 7077, 8000, 8082, 8085, 8090,
-9000, 9001, 9090, 16686, 27018. Si l'un d'eux est déjà pris, `docker compose up` l'indique.
+**Ports utilisés sur le PC** : 3000 à 3007, 4040, 4041, 5433, 7077, 8000, 8082, 8085, 8090,
+8025, 9000, 9001, 9090, 16686, 27018. Si l'un d'eux est déjà pris, `docker compose up` l'indique.
 
 ## 2. Premier lancement
 
@@ -66,6 +66,7 @@ Les autres outils :
 | Swagger d'un service | http://localhost:3001/docs (3002, 3003, 3005) | - |
 | GraphQL catalogue | http://localhost:3004/v1/graphql | en-tête `Authorization: Bearer <token>` |
 | Simulateur de trafic | http://localhost:8090 | - |
+| Mailpit (emails de confirmation) | http://localhost:8025 | - |
 | Grafana | http://localhost:3006 | admin / `GRAFANA_ADMIN_PASSWORD` |
 | Prometheus | http://localhost:9090 | - |
 | Jaeger (traces) | http://localhost:16686 | - |

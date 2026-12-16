@@ -36,6 +36,7 @@ so run it again after a `git pull` that adds a service. The admin login is `ADMI
 | payment-service | 3003 | Node / Express | PostgreSQL `payments` | `contracts/payments.v1.yaml` |
 | catalog-service | 3004 | Node / Apollo GraphQL | MongoDB `market.catalog` | `contracts/catalog.v1.graphql` |
 | dashboard-api | 3005 | Node / Express, read only | PostgreSQL `analytics` (written by Spark) | `contracts/dashboard.v1.yaml` |
+| notification-service | 3007 | Node, Kafka consumer | - (reads `orders.events`) | bonus: confirmation email when an order is paid, caught by Mailpit (http://localhost:8025) |
 | frontend | 3000 | React | - | the 5 tabs, calls the gateway only (`frontend/README.md`) |
 
 The front and the outside world go through the gateway (`http://localhost:8000/v1/...`).

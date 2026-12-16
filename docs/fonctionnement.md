@@ -72,6 +72,18 @@ Prometheus + Grafana + Jaeger surveillent l'ensemble.
   bouton par scénario d'alerte.
 - **dashboard-api** (port 3005) : lit `analytics` pour l'écran « Vue d'ensemble ».
 
+## Bonus : email de confirmation d'achat (`services/notification-service`)
+
+- Le service lit `orders.events` dans Kafka. Pour chaque `order_paid`, il demande la commande
+  et l'email du client à orders-service, puis le nom des produits au catalogue (GraphQL). Il
+  utilise pour cela un token de service.
+- Il envoie l'email (texte et HTML) à **Mailpit**, une boîte mail de test locale
+  (http://localhost:8025) : aucun email ne sort du PC.
+- Une commande dont le paiement échoue n'envoie rien. L'offset Kafka n'est validé qu'après
+  l'envoi : si l'envoi échoue, l'événement est retraité. Après un redémarrage, le service
+  reprend à son dernier offset et ne renvoie pas les anciens emails.
+- Métrique Prometheus : `notification_emails_total{result="sent|skipped|error"}`.
+
 ## 4. Lakehouse et batch (`kafka/batch`)
 
 Le lakehouse est un ensemble de tables Delta Lake stockées dans MinIO (`s3a://lakehouse/`), en

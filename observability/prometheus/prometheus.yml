@@ -16,6 +16,7 @@ scrape_configs:
           - payment-service:3003
           - catalog-service:3004
           - dashboard-api:3005
+          - notification-service:3007
 
   # Spring Boot actuator (micrometer)
   - job_name: auth-service
