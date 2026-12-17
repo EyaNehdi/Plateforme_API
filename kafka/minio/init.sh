@@ -57,7 +57,8 @@ JSON
 mc admin policy create market spark-lakehouse /tmp/spark-lakehouse-policy.json >/dev/null
 # "user add" sur un compte existant met juste son mot de passe à jour : relançable
 mc admin user add market "$SPARK_USER" "$MINIO_SPARK_PASSWORD" >/dev/null
-if ! mc admin user info market "$SPARK_USER" | grep -q "spark-lakehouse"; then
+# pas de grep dans l'image Chainguard : test de chaîne en bash
+if [[ "$(mc admin user info market "$SPARK_USER")" != *spark-lakehouse* ]]; then
   mc admin policy attach market spark-lakehouse --user "$SPARK_USER" >/dev/null
 fi
 echo "Compte $SPARK_USER : politique spark-lakehouse (lakehouse + checkpoints)."
@@ -75,11 +76,11 @@ cat > /tmp/backup-policy.json <<'JSON'
 JSON
 mc admin policy create market postgres-backup /tmp/backup-policy.json >/dev/null
 mc admin user add market backup_writer "$MINIO_BACKUP_PASSWORD" >/dev/null
-if ! mc admin user info market backup_writer | grep -q "postgres-backup"; then
+if [[ "$(mc admin user info market backup_writer)" != *postgres-backup* ]]; then
   mc admin policy attach market postgres-backup --user backup_writer >/dev/null
 fi
 # 14 jours de sauvegardes, les plus vieilles sont supprimées par MinIO
-if ! mc ilm rule ls market/backups 2>/dev/null | grep -q "14"; then
+if [[ "$(mc ilm rule ls market/backups 2>/dev/null || true)" != *14* ]]; then
   mc ilm rule add --expire-days 14 market/backups >/dev/null
 fi
 echo "Compte backup_writer : bucket backups, rétention 14 jours."

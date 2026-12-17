@@ -5,7 +5,9 @@ BOOTSTRAP="${KAFKA_BOOTSTRAP:-kafka:9092}"
 KT=/opt/kafka/bin/kafka-topics.sh
 
 echo "Attente de Kafka sur $BOOTSTRAP..."
-until $KT --bootstrap-server "$BOOTSTRAP" --list >/dev/null 2>&1; do sleep 2; done
+# chaque appel de kafka-topics.sh démarre une JVM (plusieurs secondes) : on garde la liste
+# lue ici et on ne crée que les topics manquants (au redémarrage : un seul appel en tout)
+until EXISTING=$($KT --bootstrap-server "$BOOTSTRAP" --list 2>/dev/null); do sleep 2; done
 
 # topic:partitions:rétention(ms)   7 j = 604800000   30 j = 2592000000
 TOPICS=(
@@ -20,9 +22,12 @@ TOPICS=(
 
 for t in "${TOPICS[@]}"; do
   IFS=: read -r name parts retention <<<"$t"
+  if [[ $'\n'"$EXISTING"$'\n' == *$'\n'"$name"$'\n'* ]]; then
+    echo "$name : existe déjà"
+    continue
+  fi
   $KT --bootstrap-server "$BOOTSTRAP" --create --if-not-exists \
       --topic "$name" --partitions "$parts" --replication-factor 1 \
       --config retention.ms="$retention" --config min.insync.replicas=1
 done
-$KT --bootstrap-server "$BOOTSTRAP" --list
 echo "Topics prêts."
