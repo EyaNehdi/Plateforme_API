@@ -88,6 +88,7 @@ const jwtSecret = authEnv.JWT_SECRET || crypto.randomBytes(32).toString('base64'
 const ordersKey = keyOf('orders-service') || random();
 const catalogKey = keyOf('catalog-service') || random();
 const dashboardKey = keyOf('dashboard-api') || random();
+const notificationKey = keyOf('notification-service') || random();
 
 writeEnv('.env', db);
 writeEnv('services/auth-service/.env', {
@@ -95,12 +96,13 @@ writeEnv('services/auth-service/.env', {
   DB_USER: 'auth_svc',
   DB_PASSWORD: db.AUTH_DB_PASSWORD,
   JWT_SECRET: jwtSecret,
-  SERVICE_API_KEYS: `orders-service:${ordersKey},catalog-service:${catalogKey},dashboard-api:${dashboardKey}`,
+  SERVICE_API_KEYS: `orders-service:${ordersKey},catalog-service:${catalogKey},dashboard-api:${dashboardKey},notification-service:${notificationKey}`,
 });
 addServiceKeys('services/auth-service/.env', {
   'orders-service': ordersKey,
   'catalog-service': catalogKey,
   'dashboard-api': dashboardKey,
+  'notification-service': notificationKey,
 });
 writeEnv('services/orders-service/.env', {
   DB_USER: 'orders_svc',
@@ -123,6 +125,10 @@ writeEnv('services/dashboard-api/.env', {
   DB_USER: 'analytics_reader',
   DB_PASSWORD: db.ANALYTICS_READER_PASSWORD,
   JWT_SECRET: jwtSecret,
+});
+writeEnv('services/notification-service/.env', {
+  SERVICE_CLIENT_ID: 'notification-service',
+  SERVICE_API_KEY: notificationKey,
 });
 writeEnv('services/catalog-service/.env', {
   MONGO_URL: `mongodb://catalog_svc:${db.CATALOG_DB_PASSWORD}@localhost:27018/market?authSource=market`,

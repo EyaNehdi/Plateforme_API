@@ -20,7 +20,7 @@ peu écrit, et exposé en GraphQL.
 
 ## Décision
 
-MongoDB 8, base `market`, collection `products`, servie par `catalog-service` (GraphQL). Le lien
+MongoDB 8, base `market`, collection `catalog`, servie par `catalog-service` (GraphQL). Le lien
 avec le stock et les commandes passe par `product_id` (entier), vérifié dans le code : un produit
 déjà commandé ne peut pas être supprimé, seulement archivé.
 
